@@ -13,10 +13,10 @@
 
 | 文件 | 内容 | 需要 BepInEx |
 |---|---|---|
-| `AbyssSL-1.9.147-with-BepInEx.zip` | 带 BepInEx 6.0.0-be.785 本体 + 当前游戏 interop + AbyssSL 插件 + 妮娜桌宠 | 不需要，解压到游戏根目录 |
+| `AbyssSL-1.9.147-with-BepInEx.zip` | 带 BepInEx 6.0.0-be.785 本体 + .NET 6 运行时（dotnet）+ 当前游戏 interop + AbyssSL 插件 + 妮娜桌宠 | 不需要，解压到游戏根目录 |
 | `AbyssSL-1.9.147-without-BepInEx.zip` | 只有 AbyssSL 插件 + 妮娜桌宠，不含 BepInEx 本体 | 需要，用户自行安装 BepInEx 6 IL2CPP |
 
-两版都不包含游戏本体；带 BepInEx 版里的 interop 与当前游戏版本绑定，游戏更新后可能需要重新生成。
+两版都不包含游戏本体；带 BepInEx 版里的 interop 与当前游戏版本绑定，游戏更新后可能需要重新生成。带 BepInEx 版必须保留根目录的 `dotnet/` 文件夹，否则 Doorstop 找不到 `dotnet\coreclr.dll`，BepInEx 不会加载。
 
 ## 1. 项目定位
 

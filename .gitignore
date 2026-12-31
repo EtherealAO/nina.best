@@ -1,0 +1,30 @@
+# build output
+bin/
+obj/
+dist/
+src/**/bin/
+src/**/obj/
+
+# personal runtime state
+config.json
+sl_log.txt
+last_body.json
+nina_battle.txt
+nina_game_ready.txt
+nina_topmost_reset.txt
+drop_stats.json
+drop_stats_new.json
+drop_stats_old.json
+drop_stats_legacy.json
+drop_stats_*_reset.txt
+*.log
+*.tmp
+
+# local tools
+.vs/
+*.user
+*.suo
+
+# keep runtime assets and release zips in the repository
+!runtime/**
+!release/**

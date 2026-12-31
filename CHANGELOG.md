@@ -1,0 +1,122 @@
+# Changelog
+
+## 1.9.147
+
+- 掉落统计拆分：
+  - 新深渊：`drop_stats_new.json`
+  - 老深渊：`drop_stats_old.json`
+  - 旧混合数据归档：`drop_stats_legacy.json`
+- 新老深渊统计由 `DropStatsTracker.SetActiveAbyss()` 按 `NetherType` 切换。
+- 新增掉落统计窗口分页：新深渊 / 老深渊 / 旧数据。
+- 每场战斗日志增加 `kind=new/old`。
+
+## 1.9.146
+
+- 新增 `NetherTryoutQuestBattleResultViewController` 结果页处理，点击 `_nextButton`。
+- 为难度 2 的 `ToDamageCheckBattle` 打桩事件结果页提供自动继续。
+
+## 1.9.145
+
+- 妮娜菜单中的“新深渊连打层数上限”“老深渊连打层数上限”移到“其它”。
+
+## 1.9.144
+
+- 老深渊连打限制：
+  - 老深渊按 `MapModel.StartFloorLevel` 相对计算；
+  - 只在 Boss / checkpoint 续行点触发；
+  - 新增 `oldAbyssFloorsPerRun`、`oldAbyssFloorCapEnabled`。
+- 明确区分 `Nether1` 老深渊与 `Nether2` 新深渊。
+- 新老深渊共用 `NetherContinueConfirmPopup` / `ConfirmButtonTwoPopup` 返回链。
+
+## 1.9.143
+
+- 修复新深渊战斗掉落统计从某场之后一直 `duplicate_record` 的问题。
+- 新深渊战斗在 `Nether` 场景，不经过 `BattleMonitor` 的 `BATTLE_START`；改为选层时主动 `ResetDropMap()`。
+
+## 1.9.142
+
+- 按真实 interop 类型精确处理“真的要返回吗”确认框：`Project.ConfirmButtonTwoPopup`。
+- 不再只依赖 `RetreatPopup` 猜测。
+
+## 1.9.141
+
+- 增加“真的要返回吗”文本扫描兜底；
+- 仅在新深渊达到层数上限时触发。
+
+## 1.9.140
+
+- 增加 `RetreatPopup` 处理与返回确认兜底（后续确认实际类型为 `ConfirmButtonTwoPopup`）。
+
+## 1.9.139
+
+- 新增失落信号确认弹窗处理：`NetherInsuranceApplicationConfirmPopup`。
+- 默认使用失落信号；可在菜单中关闭。
+- 新增 `NetherGameOverPopup` 返回处理。
+- 新增配置：`autoUseLostSignal`。
+
+## 1.9.138
+
+- 新增新深渊连打层数上限独立开关：`newAbyssFloorCapEnabled`。
+- 妮娜菜单与 SL 设置加入开关。
+
+## 1.9.137
+
+- 修复新深渊到达连打层数后点错楼层选择撤退按钮的问题。
+- 到达上限后等待 `NetherContinueConfirmPopup`，点击 `_returnButton`。
+- 未到上限且自动烧票开启时才点击 `_continueButton`。
+
+## 1.9.136
+
+- 处理“确认并继续”只是提示文字的情况：使用 `PopupBase.OnOutTap()` 背景点击关闭。
+
+## 1.9.135
+
+- 事件结果确认增加全场景 UI 按钮文字扫描与 `_skipButton` 兜底。
+
+## 1.9.134
+
+- 最优路线递归跳过锁定节点，避免锁定分支导致路线高估。
+
+## 1.9.133
+
+- 事件选项增加 `activeInHierarchy` 过滤，不再只看 `Button.interactable`。
+
+## 1.9.132
+
+- 过滤事件占位面板：标题“行动行动”、效果“效果说明”。
+
+## 1.9.131
+
+- 增加 `PopupBase._baseButtonGroup` 文本点击，用于“确认并继续 / 確認して次へ / Continue”。
+
+## 1.9.130
+
+- 已知声音提醒弹窗不再强制 `Close()`，改为点击确认 + 超时重启。
+
+## 1.9.129
+
+- 完善事件结果确认的文字扫描。
+
+## 1.9.128
+
+- 增加按按钮文字查找确认按钮。
+
+## 1.9.127
+
+- 修复 `PartyConfirmPopup` 被误识别为未知弹窗的问题。
+
+## 1.9.126
+
+- 处理 `NetherBoostConfirmPopup` 门之钥消耗确认。
+
+## 1.9.125
+
+- 增加轮盘脱离选项识别（优先脱离）。
+
+## 1.9.124
+
+- 增加登录 / 公告 / 顶层提示关闭处理。
+
+## 1.9.123 及更早
+
+- 自动标题、自动进深渊、自动爬层、网络重试、DMM 重启、妮娜桌宠、气泡、SL 设置、掉落统计等基础功能。

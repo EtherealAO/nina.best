@@ -10,8 +10,8 @@
 - 新增掉落统计窗口分页：新深渊 / 老深渊 / 旧数据。
 - 每场战斗日志增加 `kind=new/old`。
 - 发布包拆成两版：
-  - `AbyssSL-1.9.147-with-plugin.zip`：插件 + 桌宠；
-  - `NinaPet-1.9.147-pet-only.zip`：仅妮娜桌宠，不含 `AbyssSL.dll`。
+  - `AbyssSL-1.9.147-with-BepInEx.zip`：BepInEx 6.0.0-be.785 + 当前游戏 interop + AbyssSL 插件 + 妮娜桌宠；
+  - `AbyssSL-1.9.147-without-BepInEx.zip`：仅 AbyssSL 插件 + 妮娜桌宠，需自行安装 BepInEx。
 
 ## 1.9.146
 

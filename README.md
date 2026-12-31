@@ -13,10 +13,10 @@
 
 | 文件 | 内容 | 需要 BepInEx |
 |---|---|---|
-| `AbyssSL-1.9.147-with-plugin.zip` | 带 AbyssSL BepInEx 插件 + 妮娜桌宠 | 需要，用户自行安装 BepInEx 6 IL2CPP |
-| `NinaPet-1.9.147-pet-only.zip` | 只有妮娜桌宠，不含 `AbyssSL.dll` | 不需要 |
+| `AbyssSL-1.9.147-with-BepInEx.zip` | 带 BepInEx 6.0.0-be.785 本体 + 当前游戏 interop + AbyssSL 插件 + 妮娜桌宠 | 不需要，解压到游戏根目录 |
+| `AbyssSL-1.9.147-without-BepInEx.zip` | 只有 AbyssSL 插件 + 妮娜桌宠，不含 BepInEx 本体 | 需要，用户自行安装 BepInEx 6 IL2CPP |
 
-两版都不包含 BepInEx 本体；完整版也不包含游戏本体。
+两版都不包含游戏本体；带 BepInEx 版里的 interop 与当前游戏版本绑定，游戏更新后可能需要重新生成。
 
 ## 1. 项目定位
 
@@ -99,8 +99,8 @@ AbyssSL/
     build-plugin.ps1
     build-helper.ps1
   release/
-    AbyssSL-1.9.147-with-plugin.zip   带插件完整版
-    NinaPet-1.9.147-pet-only.zip      纯桌宠版
+    AbyssSL-1.9.147-with-BepInEx.zip     带 BepInEx 本体版
+    AbyssSL-1.9.147-without-BepInEx.zip  仅插件 + 桌宠版
 ```
 
 `runtime/items` 和 `runtime/nina` 是游戏衍生素材，版权归原权利人；仓库只用于学习交流和非商业分发。详见 `NOTICE.md`。

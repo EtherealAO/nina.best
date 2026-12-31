@@ -7,6 +7,17 @@
 > 本项目是非官方、非商业的学习交流项目，与游戏官方及权利方无关。
 > 游戏名称、角色、剧情、图标、立绘等素材版权归原权利人所有。
 
+## 发布包
+
+有两版：
+
+| 文件 | 内容 | 需要 BepInEx |
+|---|---|---|
+| `AbyssSL-1.9.147-with-plugin.zip` | 带 AbyssSL BepInEx 插件 + 妮娜桌宠 | 需要，用户自行安装 BepInEx 6 IL2CPP |
+| `NinaPet-1.9.147-pet-only.zip` | 只有妮娜桌宠，不含 `AbyssSL.dll` | 不需要 |
+
+两版都不包含 BepInEx 本体；完整版也不包含游戏本体。
+
 ## 1. 项目定位
 
 这个项目最初只是“自动点深渊”，后来逐步变成两件事的组合：
@@ -88,7 +99,8 @@ AbyssSL/
     build-plugin.ps1
     build-helper.ps1
   release/
-    AbyssSL-1.9.147.zip        当前发布包
+    AbyssSL-1.9.147-with-plugin.zip   带插件完整版
+    NinaPet-1.9.147-pet-only.zip      纯桌宠版
 ```
 
 `runtime/items` 和 `runtime/nina` 是游戏衍生素材，版权归原权利人；仓库只用于学习交流和非商业分发。详见 `NOTICE.md`。

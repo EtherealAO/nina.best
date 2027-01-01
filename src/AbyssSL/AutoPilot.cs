@@ -103,14 +103,50 @@ internal static class AutoPilot
         return true;
     }
 
+    private static Project.PopupBase GetFrontMostPopup()
+    {
+        try
+        {
+            var popupService = UnityEngine.Object.FindObjectOfType<Project.PopupService>();
+            if (popupService != null) return popupService.GetFrontMostPopup();
+        }
+        catch { }
+        return null;
+    }
+
     internal static bool HandleResumePopup()
     {
         try
         {
+            bool popupServiceFound = false;
+            Project.PopupBase frontMost = null;
+            try
+            {
+                var popupService = UnityEngine.Object.FindObjectOfType<Project.PopupService>();
+                if (popupService != null)
+                {
+                    popupServiceFound = true;
+                    frontMost = popupService.GetFrontMostPopup();
+                }
+            }
+            catch { }
+            // No popup at all: this is the common Home state. Avoid scanning
+            // every PopupBase twice per second just to find a resume prompt.
+            if (popupServiceFound && frontMost == null)
+            {
+                // The user may have manually closed the resume prompt to do
+                // something else on Home. Do not leave the resume gate stuck
+                // just because the server still reports interrupted data.
+                Plugin.WaitingForResumedBattle = false;
+                return false;
+            }
             var battleSession = UnityEngine.Object.FindObjectOfType<Project.Home.BattleSessionConfirmPopup>();
             if (battleSession != null)
             {
                 Plugin.WaitingForResumedBattle = true;
+                if (frontMost != null
+                    && frontMost.GetInstanceID() != battleSession.GetInstanceID())
+                    return false;
                 if (!battleSession.IsClosing && ShouldHandleResume(battleSession))
                 {
                     var confirmButton = battleSession.GetConfirmButton();
@@ -164,6 +200,9 @@ internal static class AutoPilot
                 catch { }
                 if (!match) continue;
                 Plugin.WaitingForResumedBattle = true;
+                if (frontMost != null
+                    && frontMost.GetInstanceID() != popup.GetInstanceID())
+                    return false;
 
                 if (!ShouldHandleResume(popup)) return true;
 
@@ -724,7 +763,7 @@ internal static class AutoPilot
             {
                 float homeNow = UnityEngine.Time.unscaledTime;
                 if (_homeSceneEnteredAt < 0f) _homeSceneEnteredAt = homeNow;
-                if (Plugin.WaitingForResumedBattle || HasPendingResumeBattle())
+                if (Plugin.WaitingForResumedBattle)
                 {
                     if (homeNow - _lastHomeGateLogAt >= 5f)
                     {
@@ -733,19 +772,21 @@ internal static class AutoPilot
                     }
                     return true;
                 }
-                if (homeNow - _homeSceneEnteredAt < 30f)
+                if (homeNow - _homeSceneEnteredAt < 15f)
                 {
                     if (homeNow - _lastHomeGateLogAt >= 5f)
                     {
                         _lastHomeGateLogAt = homeNow;
                         Plugin.WriteLog("AUTO_BLOCK home_resume_grace remaining="
-                            + (30f - (homeNow - _homeSceneEnteredAt)).ToString("F1"));
+                            + (15f - (homeNow - _homeSceneEnteredAt)).ToString("F1"));
                     }
                     return true;
                 }
             }
             if (scene == "Home")
             {
+                // Never click the Home quest button underneath another popup.
+                if (GetFrontMostPopup() != null) return true;
                 var footer = UnityEngine.Object.FindObjectOfType<Project.Outgame.GlobalFooterViewController>();
                 if (footer != null && footer._questButton != null
                     && footer._questButton.Button != null
@@ -1264,8 +1305,21 @@ internal static class AutoPilot
         try
         {
             if (popup == null || popup.IsClosing) return false;
+            // This is a skip confirmation that consumes tickets, not a reward
+            // transition. Never answer it through the generic SKIP fallback.
+            if (PopupContainsAny(popup,
+                "スキップ確認", "チケットを消費", "ゲートキーの消費",
+                "レアスキップ", "行わない", "跳过确认", "消耗票"))
+            {
+                Plugin.WriteLog("AUTO_BLOCK generic_skip_ticket_confirm type=" + popup.GetType().Name);
+                return false;
+            }
             var buttons = popup.GetComponentsInChildren<Project.AppButton>(true);
             if (buttons == null) return false;
+            Project.AppButton skipButton = null;
+            string skipLabel = null;
+            bool hasCancel = false;
+            int skipCount = 0;
             for (int i = 0; i < buttons.Length; i++)
             {
                 var button = buttons[i];
@@ -1289,22 +1343,44 @@ internal static class AutoPilot
                         if (text != null) { label += " " + text.text; break; }
                     }
                 }
-                if (label.IndexOf("跳过", StringComparison.Ordinal) < 0
-                    && label.IndexOf("跳過", StringComparison.Ordinal) < 0
-                    && label.IndexOf("スキップ", StringComparison.Ordinal) < 0
-                    && label.IndexOf("Skip", StringComparison.OrdinalIgnoreCase) < 0)
-                    continue;
-                if (Plugin.TryAutoClick("popup", popup.GetInstanceID() + ":front_skip:" + button.GetInstanceID()))
+                bool isSkip = label.IndexOf("跳过", StringComparison.Ordinal) >= 0
+                    || label.IndexOf("跳過", StringComparison.Ordinal) >= 0
+                    || label.IndexOf("スキップ", StringComparison.Ordinal) >= 0
+                    || label.IndexOf("Skip", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isCancel = label.IndexOf("行わない", StringComparison.Ordinal) >= 0
+                    || label.IndexOf("キャンセル", StringComparison.OrdinalIgnoreCase) >= 0
+                    || label.IndexOf("閉じる", StringComparison.Ordinal) >= 0
+                    || label.IndexOf("やめる", StringComparison.Ordinal) >= 0
+                    || label.IndexOf("取消", StringComparison.Ordinal) >= 0
+                    || label.IndexOf("关闭", StringComparison.Ordinal) >= 0
+                    || label.IndexOf("Cancel", StringComparison.OrdinalIgnoreCase) >= 0
+                    || label.IndexOf("Close", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (isCancel) hasCancel = true;
+                if (!isSkip) continue;
+                skipCount++;
+                if (skipButton == null)
                 {
-                    button.onClick.Invoke();
-                    Plugin.WriteLog("AUTO_POPUP front_skip type=" + popup.GetType().Name + " label=" + label.Trim());
+                    skipButton = button;
+                    skipLabel = label.Trim();
                 }
-                else
-                {
-                    Plugin.WriteLog("AUTO_CLICK_WAIT front_skip type=" + popup.GetType().Name);
-                }
-                return true;
             }
+            if (skipButton == null) return false;
+            if (skipCount != 1 || hasCancel)
+            {
+                Plugin.WriteLog("AUTO_BLOCK generic_skip_ambiguous type=" + popup.GetType().Name
+                    + " skips=" + skipCount + " cancel=" + hasCancel);
+                return false;
+            }
+            if (Plugin.TryAutoClick("popup", popup.GetInstanceID() + ":front_skip:" + skipButton.GetInstanceID()))
+            {
+                skipButton.onClick.Invoke();
+                Plugin.WriteLog("AUTO_POPUP front_skip type=" + popup.GetType().Name + " label=" + skipLabel);
+            }
+            else
+            {
+                Plugin.WriteLog("AUTO_CLICK_WAIT front_skip type=" + popup.GetType().Name);
+            }
+            return true;
         }
         catch (Exception e) { Plugin.Logger.LogWarning("front popup skip: " + e.Message); }
         return false;
@@ -1987,6 +2063,7 @@ internal static class AutoPilot
                 // dedicated subclass). They still expose a SKIP button; handle
                 // that before falling through to the unknown-popup path.
                 if (frontMost.GetType() == typeof(Project.PopupBase)
+                    && !IsKnownPopupType(frontMost)
                     && TryClickPopupSkip(frontMost))
                     return true;
                 if (!IsKnownPopupType(frontMost)

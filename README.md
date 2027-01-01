@@ -2,7 +2,7 @@
 
 > 一个面向《ドットアビスX》的非官方桌面宠物 + 深渊周回辅助插件。
 >
-> 当前发布版本：**1.9.169**
+> 当前发布版本：**1.9.171**
 >
 > 本项目是非官方、非商业的学习交流项目，与游戏官方及权利方无关。
 > 游戏名称、角色、剧情、图标、立绘等素材版权归原权利人所有。
@@ -13,8 +13,8 @@
 
 | 文件 | 内容 | 需要 BepInEx |
 |---|---|---|
-| `AbyssSL-1.9.169-with-BepInEx.zip` | 带 BepInEx 6.0.0-be.785 本体 + .NET 6 运行时（dotnet）+ 当前游戏 interop + AbyssSL 插件 + 妮娜桌宠 | 不需要，解压到游戏根目录 |
-| `AbyssSL-1.9.169-without-BepInEx.zip` | 只有 AbyssSL 插件 + 妮娜桌宠，不含 BepInEx 本体 | 需要，用户自行安装 BepInEx 6 IL2CPP |
+| `AbyssSL-1.9.171-with-BepInEx.zip` | 带 BepInEx 6.0.0-be.785 本体 + .NET 6 运行时（dotnet）+ 当前游戏 interop + AbyssSL 插件 + 妮娜桌宠 | 不需要，解压到游戏根目录 |
+| `AbyssSL-1.9.171-without-BepInEx.zip` | 只有 AbyssSL 插件 + 妮娜桌宠，不含 BepInEx 本体 | 需要，用户自行安装 BepInEx 6 IL2CPP |
 
 两版都不包含游戏本体；带 BepInEx 版里的 interop 与当前游戏版本绑定，游戏更新后可能需要重新生成。带 BepInEx 版必须保留根目录的 `dotnet/` 文件夹，否则 Doorstop 找不到 `dotnet\coreclr.dll`，BepInEx 不会加载。
 
@@ -24,7 +24,18 @@ https://github.com/b2941582329-lab/nina.best/releases/tag/v1.9.147
 上一版 **1.9.167** 的 Release 也保留：
 https://github.com/b2941582329-lab/nina.best/releases/tag/v1.9.167
 
-## 1.9.169 更新摘要
+上一版 **1.9.169** 的 Release 也保留，但存在“烧票确认被通用跳过误点”的问题，已标记为 Pre-release：
+https://github.com/b2941582329-lab/nina.best/releases/tag/v1.9.169
+
+## 1.9.171 更新摘要
+
+- 修复通用跳过误点深渊烧票确认：已知弹窗优先走专用处理，`NetherSkipPopup` 只点“行わない”；
+- 未知弹窗只有在只有一个跳过按钮且没有取消、消耗提示时才会点跳过；
+- 恢复弹窗和首页冒险按钮增加最顶层弹窗保护，不会点穿覆盖在下面的窗口；
+- Home 保护等待和首页冒险按钮间隔改为 **15 秒**；
+- 恢复弹窗轮询先查最顶层弹窗，没有弹窗时不再全量扫描；
+- 手动关闭恢复弹窗后清除等待状态，不再因为残留恢复数据永久阻挡首页导航；如果游戏再次弹窗仍会处理；
+- 保留 1.9.169 的战斗场景扫描跳过，修复战斗移动掉帧。
 
 - 修复战斗移动卡顿：战斗场景中不再每 0.5 秒扫描弹窗、导航、标题、结果页；
 - `autoClickEnabled=false` 时不再执行整套自动扫描；
@@ -36,7 +47,7 @@ https://github.com/b2941582329-lab/nina.best/releases/tag/v1.9.167
 - 普通战斗 / 强敌 SL 可独立关闭，关闭后可以清空该类目标，不再因无目标杀进程；
 - 新增“选层路线”：战斗最多 / 强敌最多二选一；
 - 新深渊难度按配置精确匹配，不再自动选择更低的可用难度；
-- 主界面冒险点击间隔改为 30 秒，并增加恢复战斗的双重优先保护；
+- 主界面冒险点击间隔改为 15 秒，并增加恢复战斗的顶层弹窗保护；
 - 单实例清理增加 PID 决胜与每 5 秒周期检查；
 - 通用奖励弹窗补充 `PopupBase` 的 SKIP 处理；
 - 打桩事件默认挑战、战斗不参与 SL（按截图适配，待实际样本验证）。
@@ -92,7 +103,7 @@ https://github.com/b2941582329-lab/nina.best/releases/tag/v1.9.167
 | 普通战斗 / 强敌独立 SL 开关（允许关闭后目标为空） | 有 | SL 设置 |
 | 路线算法：战斗最多 / 强敌最多二选一 | 有 | SL 设置 → 选层路线 |
 | 新深渊难度按配置精确匹配（不自动降级） | 有 | SL 设置 |
-| 主界面冒险间隔 30 秒 + 恢复战斗双重优先 | 有 | 自动恢复 / 自动导航 |
+| 主界面冒险间隔 15 秒 + 恢复战斗弹窗保护 | 有 | 自动恢复 / 自动导航 |
 | 打桩事件默认选择挑战（按截图适配，待实测） | 已适配 | 事件处理 |
 | 打桩战斗不参与 SL（不掉落，不触发杀进程） | 已适配，待实测 | 目标判定 / SL |
 | 通用奖励弹窗 `PopupBase` 的 SKIP 处理 | 有 | 自动弹窗 |
@@ -134,8 +145,10 @@ AbyssSL/
     AbyssSL-1.9.147-without-BepInEx.zip  旧版（保留）
     AbyssSL-1.9.167-with-BepInEx.zip     上一版（保留）
     AbyssSL-1.9.167-without-BepInEx.zip  上一版（保留）
-    AbyssSL-1.9.169-with-BepInEx.zip     带 BepInEx 本体版
-    AbyssSL-1.9.169-without-BepInEx.zip  仅插件 + 桌宠版
+    AbyssSL-1.9.169-with-BepInEx.zip     上一版（保留，Pre-release）
+    AbyssSL-1.9.169-without-BepInEx.zip  上一版（保留，Pre-release）
+    AbyssSL-1.9.171-with-BepInEx.zip     带 BepInEx 本体版
+    AbyssSL-1.9.171-without-BepInEx.zip  仅插件 + 桌宠版
 ```
 
 `runtime/items` 和 `runtime/nina` 是游戏衍生素材，版权归原权利人；仓库只用于学习交流和非商业分发。详见 `NOTICE.md`。

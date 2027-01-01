@@ -1219,6 +1219,39 @@ internal static class AutoPilot
         catch (Exception e) { Plugin.Logger.LogWarning("login bonus skip: " + e.Message); }
     }
 
+    private static bool TryHandleBrowserLaunchConfirm(Project.PopupBase popup)
+    {
+        try
+        {
+            if (popup == null || popup.IsClosing) return false;
+            if (!PopupContainsAny(popup,
+                "启动浏览器", "啟動瀏覽器", "启动浏览器查看公告", "啟動瀏覽器查看公告",
+                "ブラウザを起動", "ブラウザでお知らせ", "ブラウザで告知", "ブラウザを開",
+                "ブラウザーを起動", "Browser"))
+                return false;
+
+            if (TryClickPopupBaseButtonByLabel(popup, "browser_cancel",
+                "关闭", "關閉", "閉じる", "Close", "取消", "キャンセル", "Cancel"))
+            {
+                Plugin.WriteLog("AUTO_POPUP browser_launch_cancel");
+                return true;
+            }
+            if (TryClickPopupButtonByLabels(popup, "browser_cancel",
+                "关闭", "關閉", "閉じる", "Close", "取消", "キャンセル", "Cancel"))
+            {
+                Plugin.WriteLog("AUTO_POPUP browser_launch_cancel");
+                return true;
+            }
+            Plugin.WriteLog("AUTO_BLOCK browser_launch_cancel_missing type=" + popup.GetType().Name);
+            return true;
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogWarning("browser launch confirm: " + e.Message);
+            return true;
+        }
+    }
+
     private static bool TryClickPopupSkip(Project.PopupBase popup)
     {
         try
@@ -1923,6 +1956,21 @@ internal static class AutoPilot
                 if (popupService != null) frontMost = popupService.GetFrontMostPopup();
             }
             catch { }
+
+            if (TryHandleBrowserLaunchConfirm(frontMost))
+                return true;
+            if (frontMost == null)
+            {
+                var browserPopups = UnityEngine.Object.FindObjectsOfType<Project.PopupBase>();
+                if (browserPopups != null)
+                {
+                    for (int i = 0; i < browserPopups.Length; i++)
+                    {
+                        if (TryHandleBrowserLaunchConfirm(browserPopups[i]))
+                            return true;
+                    }
+                }
+            }
 
             if (_abyssRetreatRequested && TryHandleReturnConfirmPopup())
                 return true;

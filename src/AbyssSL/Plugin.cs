@@ -34,7 +34,7 @@ internal static class EncryptBodyPatch
 /// - Watches live enemy count through Project.Ingame.CharacterGroup.CountOfAliveEnemies().
 /// - Optionally kills the process before the result request is sent when no target id is present.
 /// </summary>
-[BepInPlugin("abyss.sl", "Abyss SL", "1.9.166")]
+[BepInPlugin("abyss.sl", "Abyss SL", "1.9.167")]
 public class Plugin : BasePlugin
 {
     internal static ManualLogSource Logger;
@@ -172,7 +172,7 @@ public class Plugin : BasePlugin
         if (HideGameDuringBoot && !AutoPilot.IsTitleUiVisible())
             WindowRearranger.StartBootCloak();
 
-        Logger.LogInfo($"AbyssSL 1.9.166 loaded; dir={Dir}; enabled={Enabled}; kill={KillEnabled}; normalSl={NormalSlEnabled}; eliteSl={EliteSlEnabled}; autoClimb={AutoClimb}; autoResumeBattle={AutoResumeBattle}; autoTitleStart={AutoTitleStart}; autoRelaunch={AutoRelaunch}; autoNetworkRetry={AutoNetworkRetry}; networkRetryDelay={NetworkRetryDelay:F1}; titleLoadTimeout={TitleLoadTimeout:F0}; difficulty={NewAbyssDifficulty}; route={(PreferStrongEnemyRoute ? "strong" : "combat")}; dmmPlayUrl={DmmPlayUrl}; targets={string.Join(",", TargetIds)}");
+        Logger.LogInfo($"AbyssSL 1.9.167 loaded; dir={Dir}; enabled={Enabled}; kill={KillEnabled}; normalSl={NormalSlEnabled}; eliteSl={EliteSlEnabled}; autoClimb={AutoClimb}; autoResumeBattle={AutoResumeBattle}; autoTitleStart={AutoTitleStart}; autoRelaunch={AutoRelaunch}; autoNetworkRetry={AutoNetworkRetry}; networkRetryDelay={NetworkRetryDelay:F1}; titleLoadTimeout={TitleLoadTimeout:F0}; difficulty={NewAbyssDifficulty}; route={(PreferStrongEnemyRoute ? "strong" : "combat")}; dmmPlayUrl={DmmPlayUrl}; targets={string.Join(",", TargetIds)}");
         if (!Enabled) return;
 
         try
@@ -293,7 +293,7 @@ public class Plugin : BasePlugin
 
         NinaDesktopPet.Start(Dir, Logger);
 
-        WriteLog("=== AbyssSL 1.9.166 start, autoClimb=" + AutoClimb + ", autoResumeBattle=" + AutoResumeBattle + ", autoTitleStart=" + AutoTitleStart + ", autoRelaunch=" + AutoRelaunch + ", autoNetworkRetry=" + AutoNetworkRetry + ", networkRetryDelay=" + NetworkRetryDelay.ToString("F1") + ", titleLoadTimeout=" + TitleLoadTimeout.ToString("F0") + ", difficulty=" + NewAbyssDifficulty + ", route=" + (PreferStrongEnemyRoute ? "strong" : "combat") + ", normalSl=" + NormalSlEnabled + ", eliteSl=" + EliteSlEnabled + ", targets=" + string.Join(",", TargetIds) + " ===");
+        WriteLog("=== AbyssSL 1.9.167 start, autoClimb=" + AutoClimb + ", autoResumeBattle=" + AutoResumeBattle + ", autoTitleStart=" + AutoTitleStart + ", autoRelaunch=" + AutoRelaunch + ", autoNetworkRetry=" + AutoNetworkRetry + ", networkRetryDelay=" + NetworkRetryDelay.ToString("F1") + ", titleLoadTimeout=" + TitleLoadTimeout.ToString("F0") + ", difficulty=" + NewAbyssDifficulty + ", route=" + (PreferStrongEnemyRoute ? "strong" : "combat") + ", normalSl=" + NormalSlEnabled + ", eliteSl=" + EliteSlEnabled + ", targets=" + string.Join(",", TargetIds) + " ===");
     }
 
     private static void LoadConfig()
@@ -2599,7 +2599,6 @@ internal static class WindowRearranger
         return IntPtr.Zero;
     }
 }
-
 
 
 

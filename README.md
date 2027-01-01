@@ -2,7 +2,7 @@
 
 > 一个面向《ドットアビスX》的非官方桌面宠物 + 深渊周回辅助插件。
 >
-> 当前发布版本：**1.9.166**
+> 当前发布版本：**1.9.167**
 >
 > 本项目是非官方、非商业的学习交流项目，与游戏官方及权利方无关。
 > 游戏名称、角色、剧情、图标、立绘等素材版权归原权利人所有。
@@ -13,16 +13,17 @@
 
 | 文件 | 内容 | 需要 BepInEx |
 |---|---|---|
-| `AbyssSL-1.9.166-with-BepInEx.zip` | 带 BepInEx 6.0.0-be.785 本体 + .NET 6 运行时（dotnet）+ 当前游戏 interop + AbyssSL 插件 + 妮娜桌宠 | 不需要，解压到游戏根目录 |
-| `AbyssSL-1.9.166-without-BepInEx.zip` | 只有 AbyssSL 插件 + 妮娜桌宠，不含 BepInEx 本体 | 需要，用户自行安装 BepInEx 6 IL2CPP |
+| `AbyssSL-1.9.167-with-BepInEx.zip` | 带 BepInEx 6.0.0-be.785 本体 + .NET 6 运行时（dotnet）+ 当前游戏 interop + AbyssSL 插件 + 妮娜桌宠 | 不需要，解压到游戏根目录 |
+| `AbyssSL-1.9.167-without-BepInEx.zip` | 只有 AbyssSL 插件 + 妮娜桌宠，不含 BepInEx 本体 | 需要，用户自行安装 BepInEx 6 IL2CPP |
 
 两版都不包含游戏本体；带 BepInEx 版里的 interop 与当前游戏版本绑定，游戏更新后可能需要重新生成。带 BepInEx 版必须保留根目录的 `dotnet/` 文件夹，否则 Doorstop 找不到 `dotnet\coreclr.dll`，BepInEx 不会加载。
 
 旧版本 **1.9.147** 的 Release 仍保留在 GitHub：
 https://github.com/b2941582329-lab/nina.best/releases/tag/v1.9.147
 
-## 1.9.166 更新摘要
+## 1.9.167 更新摘要
 
+- 修复“启动浏览器查看公告”确认弹窗：点击“关闭”，不打开浏览器；
 - 普通战斗与强敌各自维护目标掉落；事件特殊战斗按强敌目标处理；
 - 普通战斗 / 强敌 SL 可独立关闭，关闭后可以清空该类目标，不再因无目标杀进程；
 - 新增“选层路线”：战斗最多 / 强敌最多二选一；
@@ -123,8 +124,8 @@ AbyssSL/
   release/
     AbyssSL-1.9.147-with-BepInEx.zip     旧版（保留）
     AbyssSL-1.9.147-without-BepInEx.zip  旧版（保留）
-    AbyssSL-1.9.166-with-BepInEx.zip     带 BepInEx 本体版
-    AbyssSL-1.9.166-without-BepInEx.zip  仅插件 + 桌宠版
+    AbyssSL-1.9.167-with-BepInEx.zip     带 BepInEx 本体版
+    AbyssSL-1.9.167-without-BepInEx.zip  仅插件 + 桌宠版
 ```
 
 `runtime/items` 和 `runtime/nina` 是游戏衍生素材，版权归原权利人；仓库只用于学习交流和非商业分发。详见 `NOTICE.md`。

@@ -64,6 +64,7 @@ internal static class AutoPilot
     private static float _titleReadySince = -1f;
     private static float _homeSceneEnteredAt = -1f;
     private static float _lastHomeGateLogAt = -999f;
+    private static Project.Outgame.GlobalHeaderViewController _cachedHomeHeader;
     private static string _lastTitleState;
     private static int _titleStateTopViewId = int.MinValue;
     private static int _pendingEventConfirmId = int.MinValue;
@@ -595,7 +596,12 @@ internal static class AutoPilot
     {
         try
         {
-            var header = UnityEngine.Object.FindObjectOfType<Project.Outgame.GlobalHeaderViewController>();
+            var header = _cachedHomeHeader;
+            if (header == null)
+            {
+                header = UnityEngine.Object.FindObjectOfType<Project.Outgame.GlobalHeaderViewController>();
+                _cachedHomeHeader = header;
+            }
             if (header == null || header._userData == null) return false;
             var store = header._userData.ResumeBattleSessionDataStore;
             if (store == null) return false;
@@ -712,6 +718,7 @@ internal static class AutoPilot
             if (scene != "Home")
             {
                 _homeSceneEnteredAt = -1f;
+                _cachedHomeHeader = null;
             }
             else if (Plugin.AutoResumeBattle)
             {
@@ -1959,18 +1966,6 @@ internal static class AutoPilot
 
             if (TryHandleBrowserLaunchConfirm(frontMost))
                 return true;
-            if (frontMost == null)
-            {
-                var browserPopups = UnityEngine.Object.FindObjectsOfType<Project.PopupBase>();
-                if (browserPopups != null)
-                {
-                    for (int i = 0; i < browserPopups.Length; i++)
-                    {
-                        if (TryHandleBrowserLaunchConfirm(browserPopups[i]))
-                            return true;
-                    }
-                }
-            }
 
             if (_abyssRetreatRequested && TryHandleReturnConfirmPopup())
                 return true;

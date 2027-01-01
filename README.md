@@ -2,7 +2,7 @@
 
 > 一个面向《ドットアビスX》的非官方桌面宠物 + 深渊周回辅助插件。
 >
-> 当前发布版本：**1.9.167**
+> 当前发布版本：**1.9.169**
 >
 > 本项目是非官方、非商业的学习交流项目，与游戏官方及权利方无关。
 > 游戏名称、角色、剧情、图标、立绘等素材版权归原权利人所有。
@@ -13,15 +13,23 @@
 
 | 文件 | 内容 | 需要 BepInEx |
 |---|---|---|
-| `AbyssSL-1.9.167-with-BepInEx.zip` | 带 BepInEx 6.0.0-be.785 本体 + .NET 6 运行时（dotnet）+ 当前游戏 interop + AbyssSL 插件 + 妮娜桌宠 | 不需要，解压到游戏根目录 |
-| `AbyssSL-1.9.167-without-BepInEx.zip` | 只有 AbyssSL 插件 + 妮娜桌宠，不含 BepInEx 本体 | 需要，用户自行安装 BepInEx 6 IL2CPP |
+| `AbyssSL-1.9.169-with-BepInEx.zip` | 带 BepInEx 6.0.0-be.785 本体 + .NET 6 运行时（dotnet）+ 当前游戏 interop + AbyssSL 插件 + 妮娜桌宠 | 不需要，解压到游戏根目录 |
+| `AbyssSL-1.9.169-without-BepInEx.zip` | 只有 AbyssSL 插件 + 妮娜桌宠，不含 BepInEx 本体 | 需要，用户自行安装 BepInEx 6 IL2CPP |
 
 两版都不包含游戏本体；带 BepInEx 版里的 interop 与当前游戏版本绑定，游戏更新后可能需要重新生成。带 BepInEx 版必须保留根目录的 `dotnet/` 文件夹，否则 Doorstop 找不到 `dotnet\coreclr.dll`，BepInEx 不会加载。
 
 旧版本 **1.9.147** 的 Release 仍保留在 GitHub：
 https://github.com/b2941582329-lab/nina.best/releases/tag/v1.9.147
 
-## 1.9.167 更新摘要
+上一版 **1.9.167** 的 Release 也保留：
+https://github.com/b2941582329-lab/nina.best/releases/tag/v1.9.167
+
+## 1.9.169 更新摘要
+
+- 修复战斗移动卡顿：战斗场景中不再每 0.5 秒扫描弹窗、导航、标题、结果页；
+- `autoClickEnabled=false` 时不再执行整套自动扫描；
+- 后台单实例检查、Home 恢复战斗 Header 缓存，减少主线程开销；
+- 修正 without-BepInEx 发布包根目录结构（直接解压得到 `AbyssSL` 文件夹）。
 
 - 修复“启动浏览器查看公告”确认弹窗：点击“关闭”，不打开浏览器；
 - 普通战斗与强敌各自维护目标掉落；事件特殊战斗按强敌目标处理；
@@ -124,8 +132,10 @@ AbyssSL/
   release/
     AbyssSL-1.9.147-with-BepInEx.zip     旧版（保留）
     AbyssSL-1.9.147-without-BepInEx.zip  旧版（保留）
-    AbyssSL-1.9.167-with-BepInEx.zip     带 BepInEx 本体版
-    AbyssSL-1.9.167-without-BepInEx.zip  仅插件 + 桌宠版
+    AbyssSL-1.9.167-with-BepInEx.zip     上一版（保留）
+    AbyssSL-1.9.167-without-BepInEx.zip  上一版（保留）
+    AbyssSL-1.9.169-with-BepInEx.zip     带 BepInEx 本体版
+    AbyssSL-1.9.169-without-BepInEx.zip  仅插件 + 桌宠版
 ```
 
 `runtime/items` 和 `runtime/nina` 是游戏衍生素材，版权归原权利人；仓库只用于学习交流和非商业分发。详见 `NOTICE.md`。

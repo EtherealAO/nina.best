@@ -34,7 +34,7 @@ internal static class EncryptBodyPatch
 /// - Watches live enemy count through Project.Ingame.CharacterGroup.CountOfAliveEnemies().
 /// - Optionally kills the process before the result request is sent when no target id is present.
 /// </summary>
-[BepInPlugin("abyss.sl", "Abyss SL", "1.9.167")]
+[BepInPlugin("abyss.sl", "Abyss SL", "1.9.169")]
 public class Plugin : BasePlugin
 {
     internal static ManualLogSource Logger;
@@ -140,6 +140,7 @@ public class Plugin : BasePlugin
     internal static readonly object DropLock = new();
     private static DateTime _configLastWriteUtc;
     private static long _configLength;
+    private static int _instanceCheckRunning;
     internal static bool TargetGainedThisBattle;
     internal static bool BattleCompletePending;
     internal static float BattleCompleteAt;
@@ -172,7 +173,7 @@ public class Plugin : BasePlugin
         if (HideGameDuringBoot && !AutoPilot.IsTitleUiVisible())
             WindowRearranger.StartBootCloak();
 
-        Logger.LogInfo($"AbyssSL 1.9.167 loaded; dir={Dir}; enabled={Enabled}; kill={KillEnabled}; normalSl={NormalSlEnabled}; eliteSl={EliteSlEnabled}; autoClimb={AutoClimb}; autoResumeBattle={AutoResumeBattle}; autoTitleStart={AutoTitleStart}; autoRelaunch={AutoRelaunch}; autoNetworkRetry={AutoNetworkRetry}; networkRetryDelay={NetworkRetryDelay:F1}; titleLoadTimeout={TitleLoadTimeout:F0}; difficulty={NewAbyssDifficulty}; route={(PreferStrongEnemyRoute ? "strong" : "combat")}; dmmPlayUrl={DmmPlayUrl}; targets={string.Join(",", TargetIds)}");
+        Logger.LogInfo($"AbyssSL 1.9.169 loaded; dir={Dir}; enabled={Enabled}; kill={KillEnabled}; normalSl={NormalSlEnabled}; eliteSl={EliteSlEnabled}; autoClimb={AutoClimb}; autoResumeBattle={AutoResumeBattle}; autoTitleStart={AutoTitleStart}; autoRelaunch={AutoRelaunch}; autoNetworkRetry={AutoNetworkRetry}; networkRetryDelay={NetworkRetryDelay:F1}; titleLoadTimeout={TitleLoadTimeout:F0}; difficulty={NewAbyssDifficulty}; route={(PreferStrongEnemyRoute ? "strong" : "combat")}; dmmPlayUrl={DmmPlayUrl}; targets={string.Join(",", TargetIds)}");
         if (!Enabled) return;
 
         try
@@ -293,7 +294,7 @@ public class Plugin : BasePlugin
 
         NinaDesktopPet.Start(Dir, Logger);
 
-        WriteLog("=== AbyssSL 1.9.167 start, autoClimb=" + AutoClimb + ", autoResumeBattle=" + AutoResumeBattle + ", autoTitleStart=" + AutoTitleStart + ", autoRelaunch=" + AutoRelaunch + ", autoNetworkRetry=" + AutoNetworkRetry + ", networkRetryDelay=" + NetworkRetryDelay.ToString("F1") + ", titleLoadTimeout=" + TitleLoadTimeout.ToString("F0") + ", difficulty=" + NewAbyssDifficulty + ", route=" + (PreferStrongEnemyRoute ? "strong" : "combat") + ", normalSl=" + NormalSlEnabled + ", eliteSl=" + EliteSlEnabled + ", targets=" + string.Join(",", TargetIds) + " ===");
+        WriteLog("=== AbyssSL 1.9.169 start, autoClimb=" + AutoClimb + ", autoResumeBattle=" + AutoResumeBattle + ", autoTitleStart=" + AutoTitleStart + ", autoRelaunch=" + AutoRelaunch + ", autoNetworkRetry=" + AutoNetworkRetry + ", networkRetryDelay=" + NetworkRetryDelay.ToString("F1") + ", titleLoadTimeout=" + TitleLoadTimeout.ToString("F0") + ", difficulty=" + NewAbyssDifficulty + ", route=" + (PreferStrongEnemyRoute ? "strong" : "combat") + ", normalSl=" + NormalSlEnabled + ", eliteSl=" + EliteSlEnabled + ", targets=" + string.Join(",", TargetIds) + " ===");
     }
 
     private static void LoadConfig()
@@ -734,6 +735,28 @@ public class Plugin : BasePlugin
         catch (Exception e)
         {
             WriteLog("SINGLE_INSTANCE check failed: " + e.Message);
+        }
+    }
+
+    internal static void CheckSingleInstanceAsync()
+    {
+        if (Interlocked.Exchange(ref _instanceCheckRunning, 1) != 0) return;
+        ThreadPool.QueueUserWorkItem(CheckSingleInstanceWorker);
+    }
+
+    private static void CheckSingleInstanceWorker(object state)
+    {
+        try
+        {
+            KillOlderGameClients();
+        }
+        catch (Exception e)
+        {
+            WriteLog("SINGLE_INSTANCE async check failed: " + e.Message);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _instanceCheckRunning, 0);
         }
     }
 
@@ -1295,7 +1318,7 @@ public class BattleMonitorBehaviour : UnityEngine.MonoBehaviour
         if (instanceNow - _lastInstanceCheckAt >= 5f)
         {
             _lastInstanceCheckAt = instanceNow;
-            Plugin.KillOlderGameClients();
+            Plugin.CheckSingleInstanceAsync();
         }
         DropStatsTracker.ProcessResetRequest();
         BepConsoleBridge.Poll();
@@ -1364,11 +1387,18 @@ public class BattleMonitorBehaviour : UnityEngine.MonoBehaviour
             if (Plugin.ExploreProbe) PollExplorationProbe(sceneName);
             PollExplorationSl(sceneName);
             if (sceneName != null && sceneName.StartsWith("Exploration")) return;
-            if (Plugin.AutoResumeBattle && AutoPilot.HandleResumePopup()) return;
-            if (Plugin.AutoClimb && AutoPilot.HandleNetherPopups()) return;
-            if (Plugin.AutoClimb && (Plugin.AutoEnterOldAbyss || Plugin.AutoEnterNewAbyss) && AutoPilot.HandleAbyssNavigation()) return;
-            if ((Plugin.AutoClimb || Plugin.AutoSkipTitleMovie) && AutoPilot.HandleTitleStart()) return;
-            if (Plugin.AutoClimb && sceneName != null && sceneName.Contains("NetherResult") && AutoPilot.HandleNetherResultContinue()) return;
+            // During a battle, only monitor the battle itself. Running the full
+            // AutoPilot popup/navigation scans every 0.5s here is unnecessary and
+            // causes visible frame-time spikes in battle scenes.
+            bool inBattleScene = sceneName != null && sceneName.Contains("Battle");
+            if (Plugin.AutoClickEnabled && !inBattleScene)
+            {
+                if (Plugin.AutoResumeBattle && AutoPilot.HandleResumePopup()) return;
+                if (Plugin.AutoClimb && AutoPilot.HandleNetherPopups()) return;
+                if (Plugin.AutoClimb && (Plugin.AutoEnterOldAbyss || Plugin.AutoEnterNewAbyss) && AutoPilot.HandleAbyssNavigation()) return;
+                if ((Plugin.AutoClimb || Plugin.AutoSkipTitleMovie) && AutoPilot.HandleTitleStart()) return;
+                if (Plugin.AutoClimb && sceneName != null && sceneName.Contains("NetherResult") && AutoPilot.HandleNetherResultContinue()) return;
+            }
             if (sceneName == "Nether")
             {
                 if (_inBattle)
@@ -2372,14 +2402,14 @@ internal static class WindowRearranger
     internal static void Poll()
     {
         if (!_enabled || DateTime.UtcNow > _untilUtc) return;
+        float now = UnityEngine.Time.unscaledTime;
+        if (now - _lastWindowPollAt < 0.1f) return;
+        _lastWindowPollAt = now;
         try
         {
             if (Process.GetProcessesByName("NinaPet").Length > 0) return;
         }
         catch { }
-        float now = UnityEngine.Time.unscaledTime;
-        if (now - _lastWindowPollAt < 0.1f) return;
-        _lastWindowPollAt = now;
         try
         {
             IntPtr game = FindGameWindow();
@@ -2599,10 +2629,3 @@ internal static class WindowRearranger
         return IntPtr.Zero;
     }
 }
-
-
-
-
-
-
-

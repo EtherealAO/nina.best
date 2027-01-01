@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.9.169
+
+- 修复战斗移动时的掉帧：战斗场景（场景名包含 `Battle`）不再每 0.5 秒执行 AutoPilot 弹窗、导航、标题、结果页扫描；
+- `autoClickEnabled=false` 时不再执行整套自动扫描；
+- 战斗监控、怪物数量、掉落统计、目标判定和 SL 逻辑保持不变；
+- 新深渊 `Nether` 场景的选层、事件、宝箱、恢复和结果流程不受影响；
+- without-BepInEx 包的根目录结构修正为直接包含 `AbyssSL` 文件夹。
+
+## 1.9.168
+
+- 单实例检查改到后台线程，仍然每 5 秒检查一次；
+- Home 页恢复战斗检查缓存 `GlobalHeaderViewController`；
+- 去掉无弹窗时额外的 `FindObjectsOfType<PopupBase>()` 全量扫描；
+- `keepGameBehind` 开启时，窗口置底检查先应用轮询间隔再查 NinaPet 进程。
+
 ## 1.9.167
 
 - 修复“启动浏览器查看公告”确认弹窗：检测到该弹窗时点击“关闭”，不会点击“移动”打开浏览器；

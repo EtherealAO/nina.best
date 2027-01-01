@@ -66,5 +66,28 @@
   "autoUseLostSignal": true,
   "oldAbyssFloorsPerRun": 10,
   "oldAbyssFloorCapEnabled": true,
-  "soundCautionKillTimeoutSeconds": 30.0
+  "soundCautionKillTimeoutSeconds": 30.0,
+  "avoidSecretTreasure": true,
+  "autoNavigateAbyssEntry": true,
+  "normalSlEnabled": true,
+  "eliteSlEnabled": true,
+  "preferStrongEnemyRoute": false,
+  "normalTargetContentIds": [
+    110001,
+    210324,
+    210325,
+    210326,
+    210334,
+    210335,
+    210336
+  ],
+  "eliteTargetContentIds": [
+    110001,
+    210324,
+    210325,
+    210326,
+    210334,
+    210335,
+    210336
+  ]
 }

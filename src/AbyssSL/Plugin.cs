@@ -1,4 +1,4 @@
-﻿using BepInEx;
+using BepInEx;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using Absf.Api;
@@ -34,7 +34,7 @@ internal static class EncryptBodyPatch
 /// - Watches live enemy count through Project.Ingame.CharacterGroup.CountOfAliveEnemies().
 /// - Optionally kills the process before the result request is sent when no target id is present.
 /// </summary>
-[BepInPlugin("abyss.sl", "Abyss SL", "1.9.147")]
+[BepInPlugin("abyss.sl", "Abyss SL", "1.9.166")]
 public class Plugin : BasePlugin
 {
     internal static ManualLogSource Logger;
@@ -42,6 +42,8 @@ public class Plugin : BasePlugin
     internal static string LogPath;
     internal static bool Enabled = true;
     internal static bool KillEnabled;
+    internal static bool NormalSlEnabled = true;
+    internal static bool EliteSlEnabled = true;
     internal static bool DumpBody = true;
     internal static bool ExploreProbe;
     internal static bool ExploreSl;
@@ -73,6 +75,9 @@ public class Plugin : BasePlugin
     internal static bool AutoEnterAbyss = true;
     internal static bool AutoEnterOldAbyss = true;
     internal static bool AutoEnterNewAbyss = true;
+    internal static bool AvoidSecretTreasure = true;
+    internal static bool PreferStrongEnemyRoute;
+    internal static bool AutoNavigateAbyssEntry = true;
     internal static bool AutoNetherPartyChallenge = true;
     internal static bool AutoClickEnabled = true;
     internal static int NewAbyssDifficulty = 1;
@@ -100,6 +105,12 @@ public class Plugin : BasePlugin
     internal static bool InRunSl;
     internal static float SlDelay = 1.0f;
     internal static bool InNetherRun;
+    internal static Project.Master.NetherType CurrentNetherType;
+    internal static bool CurrentNetherTypeKnown;
+    internal static int CurrentTreasureKey;
+    internal static bool CurrentFloorIsElite;
+    internal static bool EventSpecialBattleActive;
+    internal static bool EventDamageTestActive;
     internal static bool SoftRebootPending;
     internal static bool WaitingForResumedBattle;
     internal static bool IsGameStopRequested()
@@ -108,7 +119,22 @@ public class Plugin : BasePlugin
         catch { return false; }
     }
     internal static readonly HashSet<long> TargetIds = new();
+    internal static readonly HashSet<long> NormalTargetIds = new();
+    internal static readonly HashSet<long> EliteTargetIds = new();
     internal static readonly HashSet<long> ExploreTargetIds = new();
+    internal static bool IsTargetContent(long contentId)
+    {
+        HashSet<long> set = (CurrentFloorIsElite || EventSpecialBattleActive) ? EliteTargetIds : NormalTargetIds;
+        return set.Contains(contentId);
+    }
+
+    internal static bool IsCurrentSlEnabled()
+    {
+        if (EventDamageTestActive) return false;
+        return (CurrentFloorIsElite || EventSpecialBattleActive)
+            ? EliteSlEnabled
+            : NormalSlEnabled;
+    }
     internal static readonly object LogLock = new();
     internal static readonly Dictionary<long, DropRecord> DropMap = new();
     internal static readonly object DropLock = new();
@@ -146,7 +172,7 @@ public class Plugin : BasePlugin
         if (HideGameDuringBoot && !AutoPilot.IsTitleUiVisible())
             WindowRearranger.StartBootCloak();
 
-        Logger.LogInfo($"AbyssSL 1.9.147 loaded; dir={Dir}; enabled={Enabled}; kill={KillEnabled}; autoClimb={AutoClimb}; autoResumeBattle={AutoResumeBattle}; autoTitleStart={AutoTitleStart}; autoRelaunch={AutoRelaunch}; autoNetworkRetry={AutoNetworkRetry}; networkRetryDelay={NetworkRetryDelay:F1}; titleLoadTimeout={TitleLoadTimeout:F0}; dmmPlayUrl={DmmPlayUrl}; targets={string.Join(",", TargetIds)}");
+        Logger.LogInfo($"AbyssSL 1.9.166 loaded; dir={Dir}; enabled={Enabled}; kill={KillEnabled}; normalSl={NormalSlEnabled}; eliteSl={EliteSlEnabled}; autoClimb={AutoClimb}; autoResumeBattle={AutoResumeBattle}; autoTitleStart={AutoTitleStart}; autoRelaunch={AutoRelaunch}; autoNetworkRetry={AutoNetworkRetry}; networkRetryDelay={NetworkRetryDelay:F1}; titleLoadTimeout={TitleLoadTimeout:F0}; difficulty={NewAbyssDifficulty}; route={(PreferStrongEnemyRoute ? "strong" : "combat")}; dmmPlayUrl={DmmPlayUrl}; targets={string.Join(",", TargetIds)}");
         if (!Enabled) return;
 
         try
@@ -267,7 +293,7 @@ public class Plugin : BasePlugin
 
         NinaDesktopPet.Start(Dir, Logger);
 
-        WriteLog("=== AbyssSL 1.9.147 start, autoClimb=" + AutoClimb + ", autoResumeBattle=" + AutoResumeBattle + ", autoTitleStart=" + AutoTitleStart + ", autoRelaunch=" + AutoRelaunch + ", autoNetworkRetry=" + AutoNetworkRetry + ", networkRetryDelay=" + NetworkRetryDelay.ToString("F1") + ", titleLoadTimeout=" + TitleLoadTimeout.ToString("F0") + ", targets=" + string.Join(",", TargetIds) + " ===");
+        WriteLog("=== AbyssSL 1.9.166 start, autoClimb=" + AutoClimb + ", autoResumeBattle=" + AutoResumeBattle + ", autoTitleStart=" + AutoTitleStart + ", autoRelaunch=" + AutoRelaunch + ", autoNetworkRetry=" + AutoNetworkRetry + ", networkRetryDelay=" + NetworkRetryDelay.ToString("F1") + ", titleLoadTimeout=" + TitleLoadTimeout.ToString("F0") + ", difficulty=" + NewAbyssDifficulty + ", route=" + (PreferStrongEnemyRoute ? "strong" : "combat") + ", normalSl=" + NormalSlEnabled + ", eliteSl=" + EliteSlEnabled + ", targets=" + string.Join(",", TargetIds) + " ===");
     }
 
     private static void LoadConfig()
@@ -275,9 +301,18 @@ public class Plugin : BasePlugin
         var p = Path.Combine(Dir, "config.json");
         if (!File.Exists(p))
         {
-            File.WriteAllText(p, "{\n  \"enabled\": true,\n  \"kill\": false,\n  \"autoClimb\": true,\n  \"autoBurnTickets\": true,\n  \"autoEnterAbyss\": true,\n  \"autoEnterOldAbyss\": true,\n  \"autoEnterNewAbyss\": true,\n  \"autoNetherPartyChallenge\": true,\n  \"autoClickEnabled\": true,\n  \"newAbyssDifficulty\": 1,\n  \"newAbyssFloorsPerRun\": 10,\n  \"autoResumeBattle\": true,\n  \"autoTitleStart\": false,\n  \"autoSkipTitleMovie\": true,\n  \"autoRelaunch\": true,\n  \"autoNetworkRetry\": true,\n  \"networkRetryDelaySeconds\": 15.0,\n  \"titleLoadTimeoutSeconds\": 90.0,\n  \"titleFocusNudgeSeconds\": 20.0,\n  \"dmmPlayUrl\": \"dmmgameplayer://play/ACL/dotabyss_x_cl/cl/win\",\n  \"showNinaPet\": true,\n  \"ninaCloseWithGame\": false,\n  \"ninaSummonHotkey\": \"Ctrl+Alt+P\",\n  \"ninaScale\": 1.0,\n  \"inRunSl\": false,\n  \"slDelaySeconds\": 1.0,\n  \"targetContentIds\": [110001, 210324, 210334, 210325, 210335, 210326, 210336],\n  \"targetId\": 110001,\n  \"targetIds\": [],\n  \"exploreTargetContentIds\": [],\n  \"dumpBody\": false,\n  \"exploreProbe\": false,\n  \"exploreSl\": false,\n  \"exploreSlMaxAttempts\": 30,\n  \"keepGameBehind\": false,\n  \"hideGameDuringBoot\": false,\n  \"autoClickDelaySeconds\": 1.0,\n  \"clickDelayTitleSeconds\": 1.0,\n  \"clickDelayFloorSeconds\": 1.0,\n  \"clickDelayResumeSeconds\": 1.0,\n  \"clickDelayPopupSeconds\": 1.0,\n  \"clickDelayResultSeconds\": 1.0,\n  \"clickDelayNetworkSeconds\": 1.0,\n  \"clickDelayExploreSeconds\": 1.0,\n  \"firstClickDelayTitleSeconds\": 1.0,\n  \"firstClickDelayFloorSeconds\": 1.0,\n  \"firstClickDelayResumeSeconds\": 1.0,\n  \"firstClickDelayPopupSeconds\": 1.0,\n  \"firstClickDelayResultSeconds\": 1.0,\n  \"firstClickDelayNetworkSeconds\": 1.0,\n  \"firstClickDelayExploreSeconds\": 1.0,\n  \"captureErrorPopups\": false,\n  \"pollInterval\": 0.5\n}");
+            File.WriteAllText(p, "{\n  \"enabled\": true,\n  \"kill\": false,\n  \"autoClimb\": true,\n  \"autoBurnTickets\": true,\n  \"autoEnterAbyss\": true,\n  \"autoEnterOldAbyss\": true,\n  \"autoEnterNewAbyss\": true,\n  \"avoidSecretTreasure\": true,\n  \"autoNavigateAbyssEntry\": true,\n  \"autoNetherPartyChallenge\": true,\n  \"autoClickEnabled\": true,\n  \"newAbyssDifficulty\": 1,\n  \"newAbyssFloorsPerRun\": 10,\n  \"autoResumeBattle\": true,\n  \"autoTitleStart\": false,\n  \"autoSkipTitleMovie\": true,\n  \"autoRelaunch\": true,\n  \"autoNetworkRetry\": true,\n  \"networkRetryDelaySeconds\": 15.0,\n  \"titleLoadTimeoutSeconds\": 90.0,\n  \"titleFocusNudgeSeconds\": 20.0,\n  \"dmmPlayUrl\": \"dmmgameplayer://play/ACL/dotabyss_x_cl/cl/win\",\n  \"showNinaPet\": true,\n  \"ninaCloseWithGame\": false,\n  \"ninaSummonHotkey\": \"Ctrl+Alt+P\",\n  \"ninaScale\": 1.0,\n  \"inRunSl\": false,\n  \"slDelaySeconds\": 1.0,\n  \"targetContentIds\": [110001, 210324, 210334, 210325, 210335, 210326, 210336],\n  \"targetId\": 110001,\n  \"targetIds\": [],\n  \"exploreTargetContentIds\": [],\n  \"dumpBody\": false,\n  \"exploreProbe\": false,\n  \"exploreSl\": false,\n  \"exploreSlMaxAttempts\": 30,\n  \"keepGameBehind\": false,\n  \"hideGameDuringBoot\": false,\n  \"autoClickDelaySeconds\": 1.0,\n  \"clickDelayTitleSeconds\": 1.0,\n  \"clickDelayFloorSeconds\": 1.0,\n  \"clickDelayResumeSeconds\": 1.0,\n  \"clickDelayPopupSeconds\": 1.0,\n  \"clickDelayResultSeconds\": 1.0,\n  \"clickDelayNetworkSeconds\": 1.0,\n  \"clickDelayExploreSeconds\": 1.0,\n  \"firstClickDelayTitleSeconds\": 1.0,\n  \"firstClickDelayFloorSeconds\": 1.0,\n  \"firstClickDelayResumeSeconds\": 1.0,\n  \"firstClickDelayPopupSeconds\": 1.0,\n  \"firstClickDelayResultSeconds\": 1.0,\n  \"firstClickDelayNetworkSeconds\": 1.0,\n  \"firstClickDelayExploreSeconds\": 1.0,\n  \"captureErrorPopups\": false,\n  \"pollInterval\": 0.5\n}");
             foreach (var id in DefaultTargets) TargetIds.Add(id);
+            NormalTargetIds.Clear();
+            EliteTargetIds.Clear();
+            foreach (var id in DefaultTargets)
+            {
+                NormalTargetIds.Add(id);
+                EliteTargetIds.Add(id);
+            }
             KillEnabled = false;
+            NormalSlEnabled = true;
+            EliteSlEnabled = true;
             DumpBody = false;
             Enabled = true;
             return;
@@ -287,11 +322,20 @@ public class Plugin : BasePlugin
             using var doc = JsonDocument.Parse(File.ReadAllText(p));
             var root = doc.RootElement;
             TargetIds.Clear();
+            NormalTargetIds.Clear();
+            EliteTargetIds.Clear();
             ExploreTargetIds.Clear();
+            NormalSlEnabled = true;
+            EliteSlEnabled = true;
+            PreferStrongEnemyRoute = false;
             if (root.TryGetProperty("enabled", out var en) && (en.ValueKind == JsonValueKind.True || en.ValueKind == JsonValueKind.False))
                 Enabled = en.GetBoolean();
             if (root.TryGetProperty("kill", out var k) && (k.ValueKind == JsonValueKind.True || k.ValueKind == JsonValueKind.False))
                 KillEnabled = k.GetBoolean();
+            if (root.TryGetProperty("normalSlEnabled", out var nsle) && (nsle.ValueKind == JsonValueKind.True || nsle.ValueKind == JsonValueKind.False))
+                NormalSlEnabled = nsle.GetBoolean();
+            if (root.TryGetProperty("eliteSlEnabled", out var esle) && (esle.ValueKind == JsonValueKind.True || esle.ValueKind == JsonValueKind.False))
+                EliteSlEnabled = esle.GetBoolean();
             if (root.TryGetProperty("dumpBody", out var db) && (db.ValueKind == JsonValueKind.True || db.ValueKind == JsonValueKind.False))
                 DumpBody = db.GetBoolean();
             if (root.TryGetProperty("exploreProbe", out var ep) && (ep.ValueKind == JsonValueKind.True || ep.ValueKind == JsonValueKind.False))
@@ -357,12 +401,18 @@ public class Plugin : BasePlugin
                 AutoEnterOldAbyss = aeoa.GetBoolean();
             if (root.TryGetProperty("autoEnterNewAbyss", out var aena) && (aena.ValueKind == JsonValueKind.True || aena.ValueKind == JsonValueKind.False))
                 AutoEnterNewAbyss = aena.GetBoolean();
+            if (root.TryGetProperty("avoidSecretTreasure", out var ast) && (ast.ValueKind == JsonValueKind.True || ast.ValueKind == JsonValueKind.False))
+                AvoidSecretTreasure = ast.GetBoolean();
+            if (root.TryGetProperty("preferStrongEnemyRoute", out var pser) && (pser.ValueKind == JsonValueKind.True || pser.ValueKind == JsonValueKind.False))
+                PreferStrongEnemyRoute = pser.GetBoolean();
+            if (root.TryGetProperty("autoNavigateAbyssEntry", out var anae) && (anae.ValueKind == JsonValueKind.True || anae.ValueKind == JsonValueKind.False))
+                AutoNavigateAbyssEntry = anae.GetBoolean();
             if (root.TryGetProperty("autoNetherPartyChallenge", out var anpc) && (anpc.ValueKind == JsonValueKind.True || anpc.ValueKind == JsonValueKind.False))
                 AutoNetherPartyChallenge = anpc.GetBoolean();
             if (root.TryGetProperty("autoClickEnabled", out var ace) && (ace.ValueKind == JsonValueKind.True || ace.ValueKind == JsonValueKind.False))
                 AutoClickEnabled = ace.GetBoolean();
             if (root.TryGetProperty("newAbyssDifficulty", out var nad) && nad.TryGetInt32(out var nadi))
-                NewAbyssDifficulty = nadi < 1 ? 1 : (nadi > 2 ? 2 : nadi);
+                NewAbyssDifficulty = nadi < 1 ? 1 : nadi;
             if (root.TryGetProperty("newAbyssFloorsPerRun", out var naf) && naf.TryGetInt32(out var nafi))
                 NewAbyssFloorsPerRun = nafi < 0 ? 0 : nafi;
             if (root.TryGetProperty("newAbyssFloorCapEnabled", out var nfce)
@@ -413,10 +463,25 @@ public class Plugin : BasePlugin
             if (root.TryGetProperty("targetIds", out var arr) && arr.ValueKind == JsonValueKind.Array)
                 foreach (var x in arr.EnumerateArray())
                     if (x.TryGetInt64(out var v)) TargetIds.Add(v);
+            bool hasNormalTargetKey = root.TryGetProperty("normalTargetContentIds", out var ntc)
+                && ntc.ValueKind == JsonValueKind.Array;
+            if (hasNormalTargetKey)
+                foreach (var x in ntc.EnumerateArray())
+                    if (x.TryGetInt64(out var v)) NormalTargetIds.Add(v);
+            bool hasEliteTargetKey = root.TryGetProperty("eliteTargetContentIds", out var eitc)
+                && eitc.ValueKind == JsonValueKind.Array;
+            if (hasEliteTargetKey)
+                foreach (var x in eitc.EnumerateArray())
+                    if (x.TryGetInt64(out var v)) EliteTargetIds.Add(v);
             if (root.TryGetProperty("exploreTargetContentIds", out var etc) && etc.ValueKind == JsonValueKind.Array)
                 foreach (var x in etc.EnumerateArray())
                     if (x.TryGetInt64(out var v)) ExploreTargetIds.Add(v);
             if (TargetIds.Count == 0) foreach (var id in DefaultTargets) TargetIds.Add(id);
+            if (!hasNormalTargetKey) NormalTargetIds.UnionWith(TargetIds);
+            if (!hasEliteTargetKey) EliteTargetIds.UnionWith(TargetIds);
+            TargetIds.Clear();
+            TargetIds.UnionWith(NormalTargetIds);
+            TargetIds.UnionWith(EliteTargetIds);
         }
         catch (Exception e) { Logger.LogWarning("config: " + e.Message); }
     }
@@ -451,7 +516,10 @@ public class Plugin : BasePlugin
             _configLastWriteUtc = info.LastWriteTimeUtc;
             _configLength = info.Length;
             WriteLog("CONFIG_RELOADED targets=" + string.Join(",", TargetIds) + " autoClimb=" + AutoClimb
-                + " autoNetworkRetry=" + AutoNetworkRetry + " kill=" + KillEnabled);
+                    + " autoNetworkRetry=" + AutoNetworkRetry + " kill=" + KillEnabled
+                    + " difficulty=" + NewAbyssDifficulty
+                    + " route=" + (PreferStrongEnemyRoute ? "strong" : "combat")
+                    + " normalSl=" + NormalSlEnabled + " eliteSl=" + EliteSlEnabled);
             Logger.LogInfo("CONFIG_RELOADED targets=" + string.Join(",", TargetIds));
         }
         catch (Exception e)
@@ -484,7 +552,7 @@ public class Plugin : BasePlugin
             case "title_skip": delay = ClickDelayTitle; firstDelay = 0f; break;
             case "abyss": delay = 5f; firstDelay = 0f; break;
             case "abyss_entry": delay = 10f; firstDelay = 0f; break;
-            case "abyss_home": delay = 15f; firstDelay = 0f; break;
+            case "abyss_home": delay = 30f; firstDelay = 0f; break;
             case "floor": delay = ClickDelayFloor; firstDelay = FirstClickDelayFloor; break;
             case "resume": delay = ClickDelayResume; firstDelay = FirstClickDelayResume; break;
             case "popup": delay = ClickDelayPopup; firstDelay = FirstClickDelayPopup; break;
@@ -615,7 +683,7 @@ public class Plugin : BasePlugin
         catch { return ""; }
     }
 
-    private static void KillOlderGameClients()
+    internal static void KillOlderGameClients()
     {
         try
         {
@@ -644,7 +712,8 @@ public class Plugin : BasePlugin
                 try
                 {
                     DateTime started = p.StartTime;
-                    if (started >= currentStart)
+                    if (started > currentStart
+                        || (started == currentStart && p.Id > currentPid))
                     {
                         WriteLog("SINGLE_INSTANCE keep newer pid=" + p.Id);
                         continue;
@@ -789,7 +858,7 @@ public class Plugin : BasePlugin
         {
             WaitingForResumedBattle = false;
             bool hasTarget = TargetGainedThisBattle;
-            if (!KillEnabled || !AutoClickEnabled)
+            if (!KillEnabled || !AutoClickEnabled || !IsCurrentSlEnabled())
             {
                 WriteLog($"BATTLE_COMPLETE target={hasTarget} pending kill=disabled");
             }
@@ -878,7 +947,7 @@ public class Plugin : BasePlugin
                     if (DropMap.TryGetValue(sid, out var rec))
                     {
                         mapped.Add(rec.ContentId);
-                        if (TargetIds.Contains(rec.ContentId))
+                        if (IsTargetContent(rec.ContentId))
                         {
                             string label = $"{rec.ContentId}";
                             if (!matched.Contains(label)) matched.Add(label);
@@ -895,7 +964,7 @@ public class Plugin : BasePlugin
 
             if (hasStageResults && hasDropItems)
             {
-                bool willKill = !hasTarget && KillEnabled && AutoClickEnabled;
+                bool willKill = !hasTarget && KillEnabled && AutoClickEnabled && IsCurrentSlEnabled();
                 if (!BattleResultRecorded)
                 {
                     DropStatsTracker.RecordBattleResult(hasTarget, willKill);
@@ -1044,7 +1113,7 @@ public class Plugin : BasePlugin
             int rarity = (int)message.DropRarityLevel;
             int amount = message.Amount;
             bool rare = message.IsRareDrop;
-            bool isTarget = TargetIds.Contains(contentId);
+            bool isTarget = IsTargetContent(contentId);
             DropStatsTracker.RecordGain(source, contentType, contentId, rarity, amount, rare);
             if (isTarget && !TargetGainedThisBattle)
             {
@@ -1204,6 +1273,7 @@ public class BattleMonitorBehaviour : UnityEngine.MonoBehaviour
     private float _exploreSlStateAt;
     private int _exploreSlAttempts;
     private bool _exploreSlSawEmpty;
+    private float _lastInstanceCheckAt = -999f;
 
     public void Update()
     {
@@ -1221,6 +1291,12 @@ public class BattleMonitorBehaviour : UnityEngine.MonoBehaviour
         }
         catch { }
         Plugin.MaybeReloadConfig();
+        float instanceNow = UnityEngine.Time.unscaledTime;
+        if (instanceNow - _lastInstanceCheckAt >= 5f)
+        {
+            _lastInstanceCheckAt = instanceNow;
+            Plugin.KillOlderGameClients();
+        }
         DropStatsTracker.ProcessResetRequest();
         BepConsoleBridge.Poll();
         PollBattleCompleteFallback();
@@ -1381,7 +1457,7 @@ public class BattleMonitorBehaviour : UnityEngine.MonoBehaviour
             if (now - Plugin.BattleCompleteAt < 15f) return;
             Plugin.BattleCompletePending = false;
             bool hasTarget = Plugin.TargetGainedThisBattle;
-            bool willKill = !hasTarget && Plugin.KillEnabled && Plugin.AutoClickEnabled;
+            bool willKill = !hasTarget && Plugin.KillEnabled && Plugin.AutoClickEnabled && Plugin.IsCurrentSlEnabled();
             if (!Plugin.BattleResultRecorded)
             {
                 DropStatsTracker.RecordBattleResult(hasTarget, willKill);
@@ -2054,9 +2130,14 @@ public class BattleMonitorBehaviour : UnityEngine.MonoBehaviour
             if (sub == null) return;
             var nm = sub._netherModel;
             if (nm == null) return;
+            Plugin.CurrentNetherType = nm.NetherType;
+            Plugin.CurrentNetherTypeKnown = true;
+            Plugin.CurrentTreasureKey = nm.TreasureKey;
             DropStatsTracker.SetActiveAbyss(nm.NetherType);
             var cur = nm.CurrentFloorModel;
             if (cur == null) return;
+            Plugin.CurrentFloorIsElite = cur.FloorType == Project.Master.NetherFloorType.BattleMiniBoss
+                || cur.FloorType == Project.Master.NetherFloorType.BattleBoss;
             AutoPilot.LogNetherMap(nm.MapModel, cur);
 
             var sb = new StringBuilder();
@@ -2518,53 +2599,6 @@ internal static class WindowRearranger
         return IntPtr.Zero;
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 

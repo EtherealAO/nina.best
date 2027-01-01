@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.9.166
+
+本版合并 1.9.147 之后的功能更新：
+
+- 普通战斗与强敌目标掉落拆分为 `normalTargetContentIds` / `eliteTargetContentIds`；事件特殊战斗按强敌目标处理；
+- 新增 `normalSlEnabled` / `eliteSlEnabled`，普通战斗和强敌 SL 可独立关闭；关闭后目标列表可以为空；
+- 新增“选层路线”二选一：战斗最多 / 强敌最多（`preferStrongEnemyRoute`）；
+- 新深渊难度按配置精确匹配，不再自动退选更低难度；
+- 主界面自动冒险点击间隔改为 30 秒，并增加恢复战斗的 30 秒等待与待恢复会话双重保护；
+- 单实例清理增加启动时间相同按 PID 决胜，以及每 5 秒周期检查；
+- 通用奖励弹窗补充 `PopupBase` 的 SKIP 处理；
+- 打桩事件默认选择挑战；打桩战斗不参与 SL，结果页继续由 `NetherTryoutQuestBattleResultViewController` 自动处理（按截图适配，待实际样本验证）。
+
 ## 1.9.147
 
 - 掉落统计拆分：

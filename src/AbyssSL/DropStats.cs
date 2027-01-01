@@ -254,7 +254,7 @@ internal static class DropStatsTracker
                         item.AmountTotal += e.Amount;
                         if (e.ContentId > 0 && _itemRarities.TryGetValue(e.ContentId, out var masterRarity))
                             item.Rarity = masterRarity;
-                        item.Target = item.Target || Plugin.TargetIds.Contains(e.ContentId);
+                        item.Target = item.Target || Plugin.IsTargetContent(e.ContentId);
                         item.LastSeen = now;
                     }
                 }
@@ -275,6 +275,11 @@ internal static class DropStatsTracker
             }
         }
         catch (Exception e) { Plugin.Logger.LogWarning("drop_stats result: " + e.Message); }
+        finally
+        {
+            Plugin.EventSpecialBattleActive = false;
+            Plugin.EventDamageTestActive = false;
+        }
     }
 
     private static void Save(DropStatsData stats, string path)

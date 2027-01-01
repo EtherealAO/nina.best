@@ -36,6 +36,7 @@ namespace NinaPet
                 try
                 {
                     var app = new Application();
+                    app.ShutdownMode = ShutdownMode.OnMainWindowClose;
                     app.Run(new PetWindow(dir, stats, battle, topmostReset, gamePid));
                 }
                 catch (Exception e)
@@ -92,6 +93,10 @@ namespace NinaPet
         private readonly string _battlePath;
         private readonly int _ownPid = Process.GetCurrentProcess().Id;
         private readonly string _configPath;
+        private readonly object _configSnapshotLock = new object();
+        private Dictionary<string, object> _configSnapshot;
+        private DateTime _configSnapshotWriteUtc;
+        private long _configSnapshotLength = -1;
         private MenuItem _pinMenuItem;
         private SlSettingsWindow _settingsWindow;
         private DropStatsWindow _statsWindow;
@@ -100,6 +105,7 @@ namespace NinaPet
         private MenuItem _autoBurnMenuItem;
         private MenuItem _autoEnterOldAbyssMenuItem;
         private MenuItem _autoEnterNewAbyssMenuItem;
+        private MenuItem _autoNavigateAbyssEntryMenuItem;
         private MenuItem _newAbyssFloorCapMenuItem;
         private MenuItem _oldAbyssFloorCapMenuItem;
         private MenuItem _autoUseLostSignalMenuItem;
@@ -345,6 +351,7 @@ namespace NinaPet
             _autoBurnMenuItem = AddItem(automationMenu, "自动烧票：开", delegate { ToggleAutoBurnTickets(); });
             _autoEnterOldAbyssMenuItem = AddItem(automationMenu, "自动进老深渊：开", delegate { ToggleAutoEnterOldAbyss(); });
             _autoEnterNewAbyssMenuItem = AddItem(automationMenu, "自动进新深渊：开", delegate { ToggleAutoEnterNewAbyss(); });
+            _autoNavigateAbyssEntryMenuItem = AddItem(automationMenu, "自动前往深渊入口：开", delegate { ToggleAutoNavigateAbyssEntry(); });
             _autoUseLostSignalMenuItem = AddItem(automationMenu, "失败时使用失落信号：开", delegate { ToggleAutoUseLostSignal(); });
             _autoNetherPartyChallengeMenuItem = AddItem(automationMenu, "自动确认倍数界面：开", delegate { ToggleAutoNetherPartyChallenge(); });
             _autoRelaunchMenuItem = AddItem(automationMenu, "自动重启：开", delegate { ToggleAutoRelaunch(); });
@@ -377,12 +384,13 @@ namespace NinaPet
             menu.Items.Add(new Separator());
             AddItem(menu, "关闭妮娜", delegate { Close(); });
             _image.ContextMenu = menu;
-            menu.Opened += delegate { RefreshBepConsoleLabel(); RefreshTitleMovieLabel(); RefreshAutoBurnLabel(); RefreshAutoEnterOldLabel(); RefreshAutoEnterNewLabel(); RefreshNewAbyssFloorCapLabel(); RefreshOldAbyssFloorCapLabel(); RefreshAutoUseLostSignalLabel(); RefreshAutoNetherPartyChallengeLabel(); RefreshAutoClickLabel(); RefreshAutoClimbLabel(); RefreshAutoResumeBattleLabel(); RefreshAutoTitleStartLabel(); RefreshAutoRelaunchLabel(); RefreshAutoNetworkRetryLabel(); RefreshAutoKillLabel(); RefreshKeepGameBehindLabel(); RefreshBubbleMenuChecks(); };
+            menu.Opened += delegate { RefreshBepConsoleLabel(); RefreshTitleMovieLabel(); RefreshAutoBurnLabel(); RefreshAutoEnterOldLabel(); RefreshAutoEnterNewLabel(); RefreshAutoNavigateAbyssEntryLabel(); RefreshNewAbyssFloorCapLabel(); RefreshOldAbyssFloorCapLabel(); RefreshAutoUseLostSignalLabel(); RefreshAutoNetherPartyChallengeLabel(); RefreshAutoClickLabel(); RefreshAutoClimbLabel(); RefreshAutoResumeBattleLabel(); RefreshAutoTitleStartLabel(); RefreshAutoRelaunchLabel(); RefreshAutoNetworkRetryLabel(); RefreshAutoKillLabel(); RefreshKeepGameBehindLabel(); RefreshBubbleMenuChecks(); };
             RefreshBepConsoleLabel();
             RefreshTitleMovieLabel();
             RefreshAutoBurnLabel();
             RefreshAutoEnterOldLabel();
             RefreshAutoEnterNewLabel();
+            RefreshAutoNavigateAbyssEntryLabel();
             RefreshNewAbyssFloorCapLabel();
             RefreshOldAbyssFloorCapLabel();
             RefreshAutoUseLostSignalLabel();
@@ -520,6 +528,7 @@ namespace NinaPet
                 File.WriteAllText(tmp, json, new UTF8Encoding(false));
                 if (File.Exists(_configPath)) File.Replace(tmp, _configPath, null);
                 else File.Move(tmp, _configPath);
+                InvalidateConfigSnapshot();
             }
             catch (Exception e) { Log("bubble item config write failed: " + e.Message); }
         }
@@ -608,7 +617,8 @@ namespace NinaPet
         {
             if (_settingsWindow != null && _settingsWindow.IsVisible)
             {
-                _settingsWindow.Close();
+                _settingsWindow.Hide();
+                Log("settings window hidden");
                 return;
             }
             ShowSettings();
@@ -616,13 +626,30 @@ namespace NinaPet
 
         private void ShowSettings()
         {
+            bool created = false;
             if (_settingsWindow == null)
             {
                 _settingsWindow = new SlSettingsWindow(_configPath);
+                _settingsWindow.Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e)
+                {
+                    try
+                    {
+                        if (Application.Current == null || Application.Current.Dispatcher.HasShutdownStarted) return;
+                        e.Cancel = true;
+                        ((Window)sender).Hide();
+                        Log("settings window hidden");
+                    }
+                    catch { }
+                };
                 _settingsWindow.Closed += delegate { _settingsWindow = null; };
+                created = true;
             }
-            if (!_settingsWindow.IsVisible) _settingsWindow.Show();
-            else _settingsWindow.Activate();
+            if (!_settingsWindow.IsVisible)
+            {
+                if (!created) _settingsWindow.ReloadFromConfigIfChanged();
+                _settingsWindow.Show();
+            }
+            _settingsWindow.Activate();
             Log("settings window opened");
         }
 
@@ -672,19 +699,49 @@ namespace NinaPet
             }
         }
 
+        private Dictionary<string, object> ReadConfigSnapshot()
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(_configPath)) return null;
+                var info = new FileInfo(_configPath);
+                if (!info.Exists) return null;
+                lock (_configSnapshotLock)
+                {
+                    if (_configSnapshot != null
+                        && info.LastWriteTimeUtc == _configSnapshotWriteUtc
+                        && info.Length == _configSnapshotLength)
+                        return _configSnapshot;
+                    var raw = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
+                    if (raw == null) return null;
+                    _configSnapshot = raw;
+                    _configSnapshotWriteUtc = info.LastWriteTimeUtc;
+                    _configSnapshotLength = info.Length;
+                    return raw;
+                }
+            }
+            catch { return null; }
+        }
+
+        private void InvalidateConfigSnapshot()
+        {
+            lock (_configSnapshotLock)
+            {
+                _configSnapshot = null;
+                _configSnapshotLength = -1;
+            }
+        }
+
         private string ReadDmmPlayUrl()
         {
             try
             {
-                if (!string.IsNullOrEmpty(_configPath) && File.Exists(_configPath))
+                var raw = ReadConfigSnapshot();
+                object value;
+                if (raw != null && raw.TryGetValue("dmmPlayUrl", out value) && value is string)
                 {
-                    var raw = _json.DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
-                    object value;
-                    if (raw != null && raw.TryGetValue("dmmPlayUrl", out value) && value is string)
-                    {
-                        string url = (string)value;
-                        if (!string.IsNullOrWhiteSpace(url)) return url;
-                    }
+                    string url = (string)value;
+                    if (!string.IsNullOrWhiteSpace(url)) return url;
                 }
             }
             catch { }
@@ -1356,17 +1413,7 @@ namespace NinaPet
 
         private bool ReadShowPet()
         {
-            try
-            {
-                if (string.IsNullOrEmpty(_configPath) || !File.Exists(_configPath)) return true;
-                var raw = _json.DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
-                if (raw == null) return true;
-                object value;
-                if (raw.TryGetValue("showNinaPet", out value) && value != null)
-                    return Convert.ToBoolean(value, System.Globalization.CultureInfo.InvariantCulture);
-            }
-            catch { }
-            return true;
+            return ReadAutoClickConfigBool("showNinaPet", true);
         }
 
         private string TopmostStatePath()
@@ -1565,17 +1612,7 @@ namespace NinaPet
 
         private bool ReadAutoSkipTitleMovie()
         {
-            try
-            {
-                if (string.IsNullOrEmpty(_configPath) || !File.Exists(_configPath)) return true;
-                var raw = _json.DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
-                if (raw == null) return true;
-                object value;
-                if (raw.TryGetValue("autoSkipTitleMovie", out value) && value != null)
-                    return Convert.ToBoolean(value, System.Globalization.CultureInfo.InvariantCulture);
-            }
-            catch { }
-            return true;
+            return ReadAutoClickConfigBool("autoSkipTitleMovie", true);
         }
 
         private void SetAutoSkipTitleMovieConfig(bool value)
@@ -1591,6 +1628,7 @@ namespace NinaPet
                 File.WriteAllText(tmp, json, new UTF8Encoding(false));
                 if (File.Exists(_configPath)) File.Replace(tmp, _configPath, null);
                 else File.Move(tmp, _configPath);
+                InvalidateConfigSnapshot();
             }
             catch (Exception e) { Log("title movie config write failed: " + e.Message); }
         }
@@ -1612,17 +1650,7 @@ namespace NinaPet
 
         private bool ReadAutoBurnTickets()
         {
-            try
-            {
-                if (string.IsNullOrEmpty(_configPath) || !File.Exists(_configPath)) return true;
-                var raw = _json.DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
-                if (raw == null) return true;
-                object value;
-                if (raw.TryGetValue("autoBurnTickets", out value) && value != null)
-                    return Convert.ToBoolean(value, System.Globalization.CultureInfo.InvariantCulture);
-            }
-            catch { }
-            return true;
+            return ReadAutoClickConfigBool("autoBurnTickets", true);
         }
 
         private void SetAutoBurnTicketsConfig(bool value)
@@ -1638,6 +1666,7 @@ namespace NinaPet
                 File.WriteAllText(tmp, json, new UTF8Encoding(false));
                 if (File.Exists(_configPath)) File.Replace(tmp, _configPath, null);
                 else File.Move(tmp, _configPath);
+                InvalidateConfigSnapshot();
             }
             catch (Exception e) { Log("auto burn config write failed: " + e.Message); }
         }
@@ -1661,8 +1690,7 @@ namespace NinaPet
         {
             try
             {
-                if (string.IsNullOrEmpty(_configPath) || !File.Exists(_configPath)) return true;
-                var raw = _json.DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
+                var raw = ReadConfigSnapshot();
                 if (raw == null) return true;
                 object value;
                 if (raw.TryGetValue(key, out value) && value != null)
@@ -1687,6 +1715,7 @@ namespace NinaPet
                 File.WriteAllText(tmp, json, new UTF8Encoding(false));
                 if (File.Exists(_configPath)) File.Replace(tmp, _configPath, null);
                 else File.Move(tmp, _configPath);
+                InvalidateConfigSnapshot();
             }
             catch (Exception e) { Log("auto enter abyss config write failed: " + e.Message); }
         }
@@ -1703,6 +1732,22 @@ namespace NinaPet
             if (_autoEnterNewAbyssMenuItem == null) return;
             _autoEnterNewAbyssMenuItem.Header = ReadAutoEnterAbyssValue("autoEnterNewAbyss")
                 ? "自动进新深渊：开" : "自动进新深渊：关";
+        }
+
+        private void RefreshAutoNavigateAbyssEntryLabel()
+        {
+            if (_autoNavigateAbyssEntryMenuItem == null) return;
+            _autoNavigateAbyssEntryMenuItem.Header = ReadAutoClickConfigBool("autoNavigateAbyssEntry", true)
+                ? "自动前往深渊入口：开" : "自动前往深渊入口：关";
+        }
+
+        private void ToggleAutoNavigateAbyssEntry()
+        {
+            bool enabled = ReadAutoClickConfigBool("autoNavigateAbyssEntry", true);
+            SetAutoEnterAbyssConfig("autoNavigateAbyssEntry", !enabled);
+            if (_autoNavigateAbyssEntryMenuItem != null)
+                _autoNavigateAbyssEntryMenuItem.Header = !enabled ? "自动前往深渊入口：开" : "自动前往深渊入口：关";
+            Log("auto navigate abyss entry=" + (!enabled));
         }
 
         private void RefreshNewAbyssFloorCapLabel()
@@ -1773,17 +1818,7 @@ namespace NinaPet
 
         private bool ReadAutoNetherPartyChallenge()
         {
-            try
-            {
-                if (string.IsNullOrEmpty(_configPath) || !File.Exists(_configPath)) return true;
-                var raw = _json.DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
-                if (raw == null) return true;
-                object value;
-                if (raw.TryGetValue("autoNetherPartyChallenge", out value) && value != null)
-                    return Convert.ToBoolean(value, System.Globalization.CultureInfo.InvariantCulture);
-            }
-            catch { }
-            return true;
+            return ReadAutoClickConfigBool("autoNetherPartyChallenge", true);
         }
 
         private void RefreshAutoNetherPartyChallengeLabel()
@@ -1804,17 +1839,7 @@ namespace NinaPet
 
         private bool ReadAutoClickEnabled()
         {
-            try
-            {
-                if (string.IsNullOrEmpty(_configPath) || !File.Exists(_configPath)) return true;
-                var raw = _json.DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
-                if (raw == null) return true;
-                object value;
-                if (raw.TryGetValue("autoClickEnabled", out value) && value != null)
-                    return Convert.ToBoolean(value, System.Globalization.CultureInfo.InvariantCulture);
-            }
-            catch { }
-            return true;
+            return ReadAutoClickConfigBool("autoClickEnabled", true);
         }
 
         private void RefreshAutoClickLabel()
@@ -1837,8 +1862,7 @@ namespace NinaPet
         {
             try
             {
-                if (string.IsNullOrEmpty(_configPath) || !File.Exists(_configPath)) return fallback;
-                var raw = _json.DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
+                var raw = ReadConfigSnapshot();
                 if (raw == null) return fallback;
                 object value;
                 if (raw.TryGetValue(key, out value) && value != null)
@@ -1936,8 +1960,7 @@ namespace NinaPet
         {
             try
             {
-                if (string.IsNullOrEmpty(_configPath) || !File.Exists(_configPath)) return 1.0;
-                var raw = _json.DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
+                var raw = ReadConfigSnapshot();
                 if (raw == null) return 1.0;
                 object value;
                 if (raw.TryGetValue("ninaScale", out value) && value != null)
@@ -1951,8 +1974,7 @@ namespace NinaPet
         {
             try
             {
-                if (string.IsNullOrEmpty(_configPath) || !File.Exists(_configPath)) return HotkeyUtil.DefaultSummonHotkey;
-                var raw = _json.DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
+                var raw = ReadConfigSnapshot();
                 if (raw == null) return HotkeyUtil.DefaultSummonHotkey;
                 object value;
                 if (raw.TryGetValue("ninaSummonHotkey", out value) && value is string)
@@ -2045,23 +2067,14 @@ namespace NinaPet
                 File.WriteAllText(tmp, json, new UTF8Encoding(false));
                 if (File.Exists(_configPath)) File.Replace(tmp, _configPath, null);
                 else File.Move(tmp, _configPath);
+                InvalidateConfigSnapshot();
             }
             catch { }
         }
 
         private bool ReadCloseWithGame()
         {
-            try
-            {
-                if (string.IsNullOrEmpty(_configPath) || !File.Exists(_configPath)) return false;
-                var raw = _json.DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
-                if (raw == null) return false;
-                object value;
-                if (raw.TryGetValue("ninaCloseWithGame", out value) && value != null)
-                    return Convert.ToBoolean(value, System.Globalization.CultureInfo.InvariantCulture);
-            }
-            catch { }
-            return false;
+            return ReadAutoClickConfigBool("ninaCloseWithGame", false);
         }
 
         private bool IsGameRunning()
@@ -2115,17 +2128,7 @@ namespace NinaPet
 
         private bool ReadKeepGameBehind()
         {
-            try
-            {
-                if (string.IsNullOrEmpty(_configPath) || !File.Exists(_configPath)) return false;
-                var raw = _json.DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
-                if (raw == null) return false;
-                object value;
-                if (raw.TryGetValue("keepGameBehind", out value) && value != null)
-                    return Convert.ToBoolean(value, System.Globalization.CultureInfo.InvariantCulture);
-            }
-            catch { }
-            return false;
+            return ReadAutoClickConfigBool("keepGameBehind", false);
         }
 
         private void SetKeepGameBehindConfig(bool value)
@@ -2141,6 +2144,7 @@ namespace NinaPet
                 File.WriteAllText(tmp, json, new UTF8Encoding(false));
                 if (File.Exists(_configPath)) File.Replace(tmp, _configPath, null);
                 else File.Move(tmp, _configPath);
+                InvalidateConfigSnapshot();
             }
             catch (Exception e) { Log("keep game behind config write failed: " + e.Message); }
         }
@@ -2493,16 +2497,7 @@ namespace NinaPet
 
         private bool ReadWorkerBool(string key, bool fallback)
         {
-            try
-            {
-                if (string.IsNullOrEmpty(_configPath) || !File.Exists(_configPath)) return fallback;
-                var raw = _workerJson.DeserializeObject(File.ReadAllText(_configPath)) as Dictionary<string, object>;
-                object value;
-                if (raw != null && raw.TryGetValue(key, out value) && value != null)
-                    return Convert.ToBoolean(value, System.Globalization.CultureInfo.InvariantCulture);
-            }
-            catch { }
-            return fallback;
+            return ReadAutoClickConfigBool(key, fallback);
         }
 
         private static IntPtr FindUnityWindowForCloak()

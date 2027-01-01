@@ -52,6 +52,8 @@ internal static class AutoPilot
     private static int _lastResultViewId = int.MinValue;
     private static float _resultViewSeenAt;
     private static bool _resultBuffDeclined;
+    private static int _abyssCodePopupId = int.MinValue;
+    private static bool _abyssCodeLeftSelected;
     private static bool _resultContinueClicked;
     private static int _lastTryoutResultId = int.MinValue;
     private static float _tryoutResultSeenAt;
@@ -60,6 +62,8 @@ internal static class AutoPilot
     private static int _lastTitleActionId = int.MinValue;
     private static float _lastTitleActionAt = -999f;
     private static float _titleReadySince = -1f;
+    private static float _homeSceneEnteredAt = -1f;
+    private static float _lastHomeGateLogAt = -999f;
     private static string _lastTitleState;
     private static int _titleStateTopViewId = int.MinValue;
     private static int _pendingEventConfirmId = int.MinValue;
@@ -68,6 +72,11 @@ internal static class AutoPilot
     private static float _pendingRecoverConfirmAt = -999f;
     private static int _lastNetherResultId = int.MinValue;
     private static int _lastMapLogId = int.MinValue;
+    private static int _treasurePopupId = int.MinValue;
+    private static int _treasureOption;
+    private static float _treasureOptionAt = -999f;
+    private const int CombatScoreUnit = 1000;
+    private const int StrongScoreUnit = 1000000;
     private static bool _netherResultSkipClicked;
     private static bool _netherResultNextClicked;
     private static int _lastFloorSelectId = int.MinValue;
@@ -188,6 +197,12 @@ internal static class AutoPilot
             || t == Project.Master.NetherFloorType.BattleMiniBoss;
     }
 
+    internal static bool IsStrongEnemyFloor(Project.Master.NetherFloorType t)
+    {
+        return t == Project.Master.NetherFloorType.BattleMiniBoss
+            || t == Project.Master.NetherFloorType.BattleBoss;
+    }
+
     internal static int FloorPriority(Project.Master.NetherFloorType t)
     {
         switch (t)
@@ -252,13 +267,18 @@ internal static class AutoPilot
     {
         string all = (title + " " + effect).ToLowerInvariant();
         bool red = IsRedText(view.TitleText) || IsRedText(view.EffectText);
+        // Golden altar event in the new abyss: spend all abyss coins by default.
+        if (ContainsAny(title, "【全投資】", "【全投资】", "全投資", "全投资"))
+            return -10;
+        // Damage-test ("打桩") event: prefer the challenge option by default.
+        if (IsDamageTestBattleChoice(title, effect))
+            return -5;
         bool erosion = ContainsAny(all, "浸食", "侵食", "侵蚀", "浸蝕")
             && ContainsAny(all, "上昇", "増加", "アップ", "增加", "上升", "提高", "上がる", "増える", "増やす", "増え", "+", "＋");
         if (erosion) return 90;
 
         // The "start special battle" result is a fixed white summary text.
-        if (ContainsAny(effect, "特殊なバトル開始", "开始特殊战斗", "開始特殊戰鬥",
-            "开始特殊戰鬥", "開始特殊战斗"))
+        if (IsEventSpecialBattle(title, effect))
             return 0;
 
         bool hpMention = ContainsAny(all, "hp", "体力", "生命", "ダメージ", "伤害", "負傷", "受伤");
@@ -282,6 +302,20 @@ internal static class AutoPilot
         if (hpLoss) return 4;
         if (otherNegative) return 5;
         return 6;
+    }
+
+    private static bool IsEventSpecialBattle(string title, string effect)
+    {
+        return ContainsAny(effect,
+            "特殊なバトル開始", "开始特殊战斗", "開始特殊戰鬥",
+            "开始特殊戰鬥", "開始特殊战斗");
+    }
+
+    private static bool IsDamageTestBattleChoice(string title, string effect)
+    {
+        string all = ((title ?? "") + " " + (effect ?? "")).Trim();
+        return ContainsAny(all, "【挑戦】", "【挑战】", "【挑戰】", "挑戦", "挑战", "挑戰")
+            && ContainsAny(all, "手合わせ", "手合せ", "切磋", "比试", "較量", "较量");
     }
 
     private static bool IsRouletteRetreatResultText(string effect)
@@ -318,26 +352,46 @@ internal static class AutoPilot
         var list = current.NextFloorModelList;
         if (list == null) return null;
         Project.Nether.FloorSelection.NetherFloorModel best = null;
-        int bestPriority = int.MaxValue;
-        int bestCombat = -1;
-        var memo = new Dictionary<long, int>();
-        var active = new HashSet<long>();
-        for (int i = 0; i < list.Count; i++)
+        for (int pass = 0; pass < (Plugin.AvoidSecretTreasure ? 2 : 1); pass++)
         {
-            var n = list[i];
-            if (n == null || !n.IsUnlocked) continue;
-            if (n.FloorLevel == current.FloorLevel && n.FloorIndex == current.FloorIndex) continue;
-            int combat = BestCombatPath(n, memo, active);
-            int p = FloorPriority(n.FloorType);
-            if (p < 0) continue;
-            if (combat > bestCombat || (combat == bestCombat && p < bestPriority))
+            bool avoidSecret = Plugin.AvoidSecretTreasure && pass == 0;
+            Project.Nether.FloorSelection.NetherFloorModel passBest = null;
+            int bestPriority = int.MaxValue;
+            int bestCombat = int.MinValue;
+            var memo = new Dictionary<long, int>();
+            var active = new HashSet<long>();
+            bool preferStrong = Plugin.PreferStrongEnemyRoute;
+            for (int i = 0; i < list.Count; i++)
             {
-                bestCombat = combat;
-                bestPriority = p;
-                best = n;
+                var n = list[i];
+                if (n == null || !n.IsUnlocked) continue;
+                if (n.FloorLevel == current.FloorLevel && n.FloorIndex == current.FloorIndex) continue;
+                if (avoidSecret && IsSecretTreasure(n)) continue;
+                int combat = BestCombatPath(n, memo, active, avoidSecret, preferStrong);
+                int p = FloorPriority(n.FloorType);
+                if (p < 0) continue;
+                if (combat > bestCombat || (combat == bestCombat && p < bestPriority))
+                {
+                    bestCombat = combat;
+                    bestPriority = p;
+                    passBest = n;
+                }
+            }
+            if (passBest != null)
+            {
+                best = passBest;
+                break;
             }
         }
         return best;
+    }
+
+    private static bool IsSecretTreasure(
+        Project.Nether.FloorSelection.NetherFloorModel node)
+    {
+        return node != null
+            && node.IsSecretFloor
+            && node.FloorType == Project.Master.NetherFloorType.Treasure;
     }
 
     private static long FloorKey(Project.Nether.FloorSelection.NetherFloorModel node)
@@ -350,12 +404,33 @@ internal static class AutoPilot
         Dictionary<long, int> memo,
         HashSet<long> active)
     {
+        return BestCombatPath(node, memo, active, Plugin.AvoidSecretTreasure, Plugin.PreferStrongEnemyRoute);
+    }
+
+    private static int BestCombatPath(
+        Project.Nether.FloorSelection.NetherFloorModel node,
+        Dictionary<long, int> memo,
+        HashSet<long> active,
+        bool avoidSecret)
+    {
+        return BestCombatPath(node, memo, active, avoidSecret, Plugin.PreferStrongEnemyRoute);
+    }
+
+    private static int BestCombatPath(
+        Project.Nether.FloorSelection.NetherFloorModel node,
+        Dictionary<long, int> memo,
+        HashSet<long> active,
+        bool avoidSecret,
+        bool preferStrong)
+    {
         if (node == null) return 0;
+        if (avoidSecret && IsSecretTreasure(node)) return 0;
         long key = FloorKey(node);
         int cached;
         if (memo.TryGetValue(key, out cached)) return cached;
         if (!active.Add(key)) return 0;
-        int self = IsBattleFloor(node.FloorType) ? 1 : 0;
+        int self = IsBattleFloor(node.FloorType) ? CombatScoreUnit : 0;
+        if (preferStrong && IsStrongEnemyFloor(node.FloorType)) self += StrongScoreUnit;
         int bestNext = 0;
         var next = node.NextFloorModelList;
         if (next != null)
@@ -367,12 +442,17 @@ internal static class AutoPilot
                 if (!n.IsUnlocked) continue;
                 if (n.FloorLevel < node.FloorLevel) continue;
                 if (n.FloorLevel == node.FloorLevel && n.FloorIndex == node.FloorIndex) continue;
-                int value = BestCombatPath(n, memo, active);
+                if (avoidSecret && IsSecretTreasure(n)) continue;
+                int value = BestCombatPath(n, memo, active, avoidSecret, preferStrong);
                 if (value > bestNext) bestNext = value;
             }
         }
         active.Remove(key);
         int result = self + bestNext;
+        // With equal primary scores, prefer the path containing fewer treasure
+        // nodes. StrongScoreUnit outranks CombatScoreUnit, and total combat
+        // count is the secondary score when strong-enemy routing is enabled.
+        if (node.FloorType == Project.Master.NetherFloorType.Treasure) result -= 1;
         memo[key] = result;
         return result;
     }
@@ -391,7 +471,7 @@ internal static class AutoPilot
                 .Append(" ").Append(Plugin.FloorTypeName(node.FloorType));
             if (sb.Length > 3500) break;
             Project.Nether.FloorSelection.NetherFloorModel bestNext = null;
-            int bestScore = -1;
+            int bestScore = int.MinValue;
             int bestPriority = int.MaxValue;
             var nexts = node.NextFloorModelList;
             if (nexts != null)
@@ -400,6 +480,7 @@ internal static class AutoPilot
                 {
                     var next = nexts[i];
                     if (next == null || !next.IsUnlocked) continue;
+                    if (Plugin.AvoidSecretTreasure && IsSecretTreasure(next)) continue;
                     int score = BestCombatPath(next, memo, new HashSet<long>());
                     int priority = FloorPriority(next.FloorType);
                     if (score > bestScore || (score == bestScore && priority < bestPriority))
@@ -492,7 +573,7 @@ internal static class AutoPilot
                     }
                 }
             }
-            Plugin.WriteLog($"NETHER_MAP id={id} best={best} levels={levels} nodes={nodes} locked={locked} battle={battle} mini={mini} boss={boss} junk={junk} max={map.MaxTotalFloorSize} start={map.StartFloorLevel}");
+            Plugin.WriteLog($"NETHER_MAP id={id} best={best} route={(Plugin.PreferStrongEnemyRoute ? "strong" : "combat")} levels={levels} nodes={nodes} locked={locked} battle={battle} mini={mini} boss={boss} junk={junk} max={map.MaxTotalFloorSize} start={map.StartFloorLevel}");
             Plugin.WriteLog("NETHER_PATH " + bestPath);
             Plugin.WriteLog("NETHER_GRAPH" + graph);
             Plugin.WriteLog("NETHER_LOCKED_SAMPLE" + samples);
@@ -508,6 +589,24 @@ internal static class AutoPilot
         _lastPopupId = id;
         _lastPopupActionAt = now;
         return true;
+    }
+
+    private static bool HasPendingResumeBattle()
+    {
+        try
+        {
+            var header = UnityEngine.Object.FindObjectOfType<Project.Outgame.GlobalHeaderViewController>();
+            if (header == null || header._userData == null) return false;
+            var store = header._userData.ResumeBattleSessionDataStore;
+            if (store == null) return false;
+            var session = store.Get();
+            return session != null
+                && session.Status == Project.Api.BattleSessionStatusType.HasData;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     internal static bool HandleAbyssNavigation()
@@ -605,7 +704,39 @@ internal static class AutoPilot
                 return true;
             }
 
+            // 主界面 -> 任务 -> 深渊入口的导航点击单独开关控制。
+            // 关闭后仍可在深渊入口自动选老/新深渊、开始、选层和结算返回。
+            if (!Plugin.AutoNavigateAbyssEntry) return false;
+
             string scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+            if (scene != "Home")
+            {
+                _homeSceneEnteredAt = -1f;
+            }
+            else if (Plugin.AutoResumeBattle)
+            {
+                float homeNow = UnityEngine.Time.unscaledTime;
+                if (_homeSceneEnteredAt < 0f) _homeSceneEnteredAt = homeNow;
+                if (Plugin.WaitingForResumedBattle || HasPendingResumeBattle())
+                {
+                    if (homeNow - _lastHomeGateLogAt >= 5f)
+                    {
+                        _lastHomeGateLogAt = homeNow;
+                        Plugin.WriteLog("AUTO_BLOCK home_resume_pending");
+                    }
+                    return true;
+                }
+                if (homeNow - _homeSceneEnteredAt < 30f)
+                {
+                    if (homeNow - _lastHomeGateLogAt >= 5f)
+                    {
+                        _lastHomeGateLogAt = homeNow;
+                        Plugin.WriteLog("AUTO_BLOCK home_resume_grace remaining="
+                            + (30f - (homeNow - _homeSceneEnteredAt)).ToString("F1"));
+                    }
+                    return true;
+                }
+            }
             if (scene == "Home")
             {
                 var footer = UnityEngine.Object.FindObjectOfType<Project.Outgame.GlobalFooterViewController>();
@@ -825,57 +956,50 @@ internal static class AutoPilot
             Plugin.WriteLog("AUTO_NEW_ABYSS_DIFFICULTY no_views");
             return true;
         }
-        int desired = Math.Max(1, Math.Min(2, Plugin.NewAbyssDifficulty));
+        int desired = Math.Max(1, Plugin.NewAbyssDifficulty);
+        // _difficultyViews does not always contain every visible difficulty
+        // panel. Always merge in the full child scan before choosing a level,
+        // otherwise the first (level 1) panel can win and the fallback scan is
+        // never reached.
+        var candidates = new List<Project.Nether.Party.FloorLevelSelect.NetherDifficultyPanelView>();
+        var seenViews = new HashSet<int>();
+        for (int i = 0; i < views.Length; i++)
+            AddDifficultyCandidate(views[i], candidates, seenViews);
+        var allViews = select.GetComponentsInChildren<Project.Nether.Party.FloorLevelSelect.NetherDifficultyPanelView>(true);
+        if (allViews != null)
+        {
+            for (int i = 0; i < allViews.Length; i++)
+                AddDifficultyCandidate(allViews[i] != null ? allViews[i].gameObject : null, candidates, seenViews);
+        }
+        if (candidates.Count == 0)
+        {
+            Plugin.WriteLog("AUTO_NEW_ABYSS_DIFFICULTY no_candidates desired=" + desired
+                + " views=" + views.Length + " all=" + (allViews != null ? allViews.Length : 0));
+            return true;
+        }
         Project.Nether.Party.FloorLevelSelect.NetherDifficultyPanelView target = null;
         int targetLevel = 0;
-        for (int i = 0; i < views.Length; i++)
+        for (int i = 0; i < candidates.Count; i++)
         {
-            var go = views[i];
-            if (go == null) continue;
-            var view = FindDifficultyPanelView(go);
+            var view = candidates[i];
             if (view == null || view._button == null
                 || !view._button.gameObject.activeInHierarchy || !view._button.interactable)
                 continue;
             int level = ParseFirstInt(view._difficultyLevelText != null ? view._difficultyLevelText.text : "");
             if (level <= 0) level = i + 1;
-            if (level <= desired && level > targetLevel)
+            if (level == desired)
             {
                 targetLevel = level;
                 target = view;
-            }
-        }
-        if (target == null)
-        {
-            // Some prefabs keep _difficultyViews as layout roots and put the
-            // actual view component on a child/sibling. Fall back to scanning
-            // the whole selection screen.
-            var allViews = select.GetComponentsInChildren<Project.Nether.Party.FloorLevelSelect.NetherDifficultyPanelView>(true);
-            if (allViews != null)
-            {
-                for (int i = 0; i < allViews.Length; i++)
-                {
-                    var view = allViews[i];
-                    if (view == null || view._button == null
-                        || !view._button.gameObject.activeInHierarchy || !view._button.interactable)
-                        continue;
-                    int level = ParseFirstInt(view._difficultyLevelText != null ? view._difficultyLevelText.text : "");
-                    if (level <= 0) level = i + 1;
-                    if (level <= desired && level > targetLevel)
-                    {
-                        targetLevel = level;
-                        target = view;
-                    }
-                }
+                break;
             }
         }
         if (target == null)
         {
             int componentCount = 0, activeButtonCount = 0, interactableButtonCount = 0;
-            for (int i = 0; i < views.Length; i++)
+            for (int i = 0; i < candidates.Count; i++)
             {
-                var go = views[i];
-                if (go == null) continue;
-                var view = FindDifficultyPanelView(go);
+                var view = candidates[i];
                 if (view == null) continue;
                 componentCount++;
                 if (view._button != null && view._button.gameObject.activeInHierarchy) activeButtonCount++;
@@ -885,10 +1009,22 @@ internal static class AutoPilot
             if (now - _lastNewAbyssDiffLogAt >= 2f)
             {
                 _lastNewAbyssDiffLogAt = now;
+                var state = new System.Text.StringBuilder();
+                for (int i = 0; i < candidates.Count && i < 8; i++)
+                {
+                    var v = candidates[i];
+                    if (v == null) continue;
+                    int lv = ParseFirstInt(v._difficultyLevelText != null ? v._difficultyLevelText.text : "");
+                    bool active = v._button != null && v._button.gameObject.activeInHierarchy;
+                    bool interactable = v._button != null && v._button.interactable;
+                    if (state.Length > 0) state.Append(';');
+                    state.Append(i).Append(':').Append(lv)
+                        .Append(active ? "a" : "-").Append(interactable ? "i" : "-");
+                }
                 Plugin.WriteLog("AUTO_NEW_ABYSS_DIFFICULTY not_found desired=" + desired
-                    + " views=" + views.Length + " components=" + componentCount
+                    + " views=" + views.Length + " candidates=" + candidates.Count + " components=" + componentCount
                     + " active=" + activeButtonCount + " interactable=" + interactableButtonCount
-                    + " selected=" + select._selectedDifficultyIndex);
+                    + " selected=" + select._selectedDifficultyIndex + " states=" + state);
             }
             return true;
         }
@@ -900,7 +1036,7 @@ internal static class AutoPilot
                 return true;
             }
             target._button.onClick.Invoke();
-            Plugin.WriteLog($"AUTO_NEW_ABYSS_DIFFICULTY level={targetLevel}");
+            Plugin.WriteLog($"AUTO_NEW_ABYSS_DIFFICULTY level={targetLevel} desired={desired}");
             return true;
         }
         var confirm = select._confirmButton;
@@ -913,9 +1049,20 @@ internal static class AutoPilot
             }
             confirm.onClick.Invoke();
             _awaitingNetherParty = true;
-            Plugin.WriteLog("AUTO_NEW_ABYSS_DIFFICULTY_CONFIRM level=" + targetLevel);
+            Plugin.WriteLog("AUTO_NEW_ABYSS_DIFFICULTY_CONFIRM level=" + targetLevel + " desired=" + desired);
         }
         return true;
+    }
+
+    private static void AddDifficultyCandidate(
+        UnityEngine.GameObject go,
+        List<Project.Nether.Party.FloorLevelSelect.NetherDifficultyPanelView> candidates,
+        HashSet<int> seen)
+    {
+        if (go == null) return;
+        var view = FindDifficultyPanelView(go);
+        if (view == null) return;
+        if (seen.Add(view.GetInstanceID())) candidates.Add(view);
     }
 
     private static int ParseFirstInt(string text)
@@ -1450,6 +1597,319 @@ internal static class AutoPilot
         return false;
     }
 
+    private static void RefreshNetherContext()
+    {
+        try
+        {
+            var sub = UnityEngine.Object.FindObjectOfType<Project.Nether.FloorSelection.SubViewController>();
+            if (sub == null) return;
+            var nm = sub._netherModel;
+            if (nm == null) return;
+            Plugin.CurrentNetherType = nm.NetherType;
+            Plugin.CurrentNetherTypeKnown = true;
+            Plugin.CurrentTreasureKey = nm.TreasureKey;
+        }
+        catch { }
+    }
+
+    private static bool TryFindTreasureButton(
+        UnityEngine.Transform root,
+        string path,
+        out Project.AppButton appButton,
+        out UnityEngine.UI.Button uguiButton)
+    {
+        appButton = null;
+        uguiButton = null;
+        try
+        {
+            if (root == null) return false;
+            var t = root.Find(path);
+            if (t == null || !t.gameObject.activeInHierarchy) return false;
+            appButton = t.GetComponent<Project.AppButton>();
+            if (appButton == null) appButton = t.GetComponentInChildren<Project.AppButton>(true);
+            if (appButton != null) return true;
+            uguiButton = t.GetComponent<UnityEngine.UI.Button>();
+            if (uguiButton == null) uguiButton = t.GetComponentInChildren<UnityEngine.UI.Button>(true);
+            return uguiButton != null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool ClickTreasureButton(
+        UnityEngine.Transform root,
+        string path,
+        string actionKey,
+        string label)
+    {
+        bool clicked;
+        return ClickTreasureButton(root, path, actionKey, label, out clicked);
+    }
+
+    private static bool ClickTreasureButton(
+        UnityEngine.Transform root,
+        string path,
+        string actionKey,
+        string label,
+        out bool clicked)
+    {
+        clicked = false;
+        try
+        {
+            Project.AppButton app;
+            UnityEngine.UI.Button btn;
+            if (!TryFindTreasureButton(root, path, out app, out btn)) return false;
+            if (app != null)
+            {
+                if (!app.interactable)
+                {
+                    Plugin.WriteLog("AUTO_CLICK_WAIT " + label + " not_interactable");
+                    return true;
+                }
+                if (Plugin.TryAutoClick("popup", actionKey))
+                {
+                    app.onClick.Invoke();
+                    clicked = true;
+                    Plugin.WriteLog("AUTO_POPUP " + label);
+                }
+                else
+                {
+                    Plugin.WriteLog("AUTO_CLICK_WAIT " + label);
+                }
+                return true;
+            }
+            if (btn != null)
+            {
+                if (!btn.interactable)
+                {
+                    Plugin.WriteLog("AUTO_CLICK_WAIT " + label + " not_interactable");
+                    return true;
+                }
+                if (Plugin.TryAutoClick("popup", actionKey))
+                {
+                    btn.onClick.Invoke();
+                    clicked = true;
+                    Plugin.WriteLog("AUTO_POPUP " + label);
+                }
+                else
+                {
+                    Plugin.WriteLog("AUTO_CLICK_WAIT " + label);
+                }
+                return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static bool AnyTreasureOptionVisible(UnityEngine.Transform root)
+    {
+        try
+        {
+            string[] paths =
+            {
+                "Anim/Contnet/Select/Key/Button",
+                "Anim/Contnet/Select/Hp/Button",
+                "Anim/Contnet/Select/Abyss/Button",
+            };
+            for (int i = 0; i < paths.Length; i++)
+            {
+                var t = root.Find(paths[i]);
+                if (t != null && t.gameObject.activeInHierarchy) return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static float ClickableArea(UnityEngine.Component component)
+    {
+        try
+        {
+            var rt = component.GetComponent<UnityEngine.RectTransform>();
+            if (rt == null) return 0f;
+            return Math.Max(0f, rt.rect.width) * Math.Max(0f, rt.rect.height);
+        }
+        catch { return 0f; }
+    }
+
+    private static bool ClickAbyssCodeCardLeft(
+        UnityEngine.Transform root,
+        int popupId,
+        out bool clicked)
+    {
+        clicked = false;
+        try
+        {
+            var card = root.Find("Anim/List/Code_1");
+            if (card == null) return false;
+            Project.AppButton bestApp = null;
+            UnityEngine.UI.Button bestButton = null;
+            float bestArea = -1f;
+            string bestName = "";
+            var apps = card.GetComponentsInChildren<Project.AppButton>(true);
+            for (int i = 0; i < apps.Length; i++)
+            {
+                var app = apps[i];
+                if (app == null || !app.gameObject.activeInHierarchy) continue;
+                float area = ClickableArea(app);
+                if (area > bestArea)
+                {
+                    bestArea = area;
+                    bestApp = app;
+                    bestButton = null;
+                    bestName = app.gameObject.name;
+                }
+            }
+            var buttons = card.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                var button = buttons[i];
+                if (button == null || !button.gameObject.activeInHierarchy) continue;
+                float area = ClickableArea(button);
+                if (area > bestArea)
+                {
+                    bestArea = area;
+                    bestApp = null;
+                    bestButton = button;
+                    bestName = button.gameObject.name;
+                }
+            }
+            if (bestApp == null && bestButton == null) return false;
+            if (bestApp != null)
+            {
+                if (!bestApp.interactable)
+                {
+                    Plugin.WriteLog("AUTO_CLICK_WAIT buff_select_left not_interactable target=" + bestName);
+                    return true;
+                }
+                if (Plugin.TryAutoClick("popup", popupId + ":buff_left"))
+                {
+                    bestApp.onClick.Invoke();
+                    clicked = true;
+                    Plugin.WriteLog("AUTO_POPUP buff_select_left target=" + bestName + " area=" + bestArea.ToString("F0"));
+                }
+                else
+                {
+                    Plugin.WriteLog("AUTO_CLICK_WAIT buff_select_left");
+                }
+                return true;
+            }
+            if (!bestButton.interactable)
+            {
+                Plugin.WriteLog("AUTO_CLICK_WAIT buff_select_left not_interactable target=" + bestName);
+                return true;
+            }
+            if (Plugin.TryAutoClick("popup", popupId + ":buff_left"))
+            {
+                bestButton.onClick.Invoke();
+                clicked = true;
+                Plugin.WriteLog("AUTO_POPUP buff_select_left target=" + bestName + " area=" + bestArea.ToString("F0"));
+            }
+            else
+            {
+                Plugin.WriteLog("AUTO_CLICK_WAIT buff_select_left");
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool HandleTreasurePopup(
+        Project.Nether.NetherTreasurePopup.NetherTreasurePopup treasure)
+    {
+        if (treasure == null) return false;
+        try
+        {
+            if (treasure.IsClosing)
+            {
+                _treasureOption = 0;
+                return true;
+            }
+
+            int id = treasure.GetInstanceID();
+            if (id != _treasurePopupId)
+            {
+                _treasurePopupId = id;
+                _treasureOption = 0;
+                _treasureOptionAt = -999f;
+            }
+
+            RefreshNetherContext();
+            var root = treasure.transform;
+
+            if (AnyTreasureOptionVisible(root))
+            {
+                if (_treasureOption == 0)
+                {
+                    if (!Plugin.CurrentNetherTypeKnown)
+                    {
+                        Plugin.WriteLog("AUTO_BLOCK treasure_select type_unknown");
+                        return true;
+                    }
+                    bool useKey = Plugin.CurrentTreasureKey > 0;
+                    bool isNew = Plugin.CurrentNetherType == Project.Master.NetherType.Nether2;
+                    string path = useKey
+                        ? "Anim/Contnet/Select/Key/Button"
+                        : (isNew ? "Anim/Contnet/Select/Abyss/Button" : "Anim/Contnet/Select/Hp/Button");
+                    string label = useKey
+                        ? "treasure_option_key"
+                        : (isNew ? "treasure_option_abyss" : "treasure_option_hp");
+                    int option = useKey ? 1 : (isNew ? 2 : 3);
+                    bool clicked;
+                    if (!ClickTreasureButton(root, path, label, label, out clicked))
+                    {
+                        Plugin.WriteLog("AUTO_BLOCK treasure_select missing_" + label);
+                        return true;
+                    }
+                    if (clicked)
+                    {
+                        _treasureOption = option;
+                        _treasureOptionAt = UnityEngine.Time.unscaledTime;
+                    }
+                    return true;
+                }
+
+                ClickTreasureButton(root, "Anim/ButtonSet/Button_Confirm", "treasure_confirm", "treasure_confirm");
+                return true;
+            }
+
+            if (TryFindTreasureButton(root, "Box/Parent/Frame/Back/Next", out _, out _))
+            {
+                if (ClickTreasureButton(root, "Box/Parent/Frame/Back/Next", "treasure_next", "treasure_next"))
+                {
+                    _treasureOption = 0;
+                }
+                return true;
+            }
+
+            var skip = treasure._skipAndConfirmButton;
+            if (skip != null && skip.interactable)
+            {
+                if (Plugin.TryAutoClick("popup", "treasure_skip"))
+                {
+                    skip.onClick.Invoke();
+                    Plugin.WriteLog("AUTO_POPUP treasure_skip");
+                }
+                else
+                {
+                    Plugin.WriteLog("AUTO_CLICK_WAIT treasure_skip");
+                }
+            }
+            return true;
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogWarning("treasure popup: " + e.Message);
+            return true;
+        }
+    }
+
     internal static bool HandleNetherPopups()
     {
         try
@@ -1480,6 +1940,12 @@ internal static class AutoPilot
                     TryHandleFloatingPopupClose(frontMost);
                     return true;
                 }
+                // Generic reward popups can be plain PopupBase instances (no
+                // dedicated subclass). They still expose a SKIP button; handle
+                // that before falling through to the unknown-popup path.
+                if (frontMost.GetType() == typeof(Project.PopupBase)
+                    && TryClickPopupSkip(frontMost))
+                    return true;
                 if (!IsKnownPopupType(frontMost)
                     && frontMost.GetType() != typeof(Project.PopupBase))
                 {
@@ -1744,20 +2210,72 @@ internal static class AutoPilot
             var buff = UnityEngine.Object.FindObjectOfType<Project.Nether.AbyssCodeSelectPopup.AbyssCodeSelectPopup>();
             if (buff != null)
             {
+                if (buff.IsClosing)
+                {
+                    _abyssCodeLeftSelected = false;
+                    return true;
+                }
+                int buffId = buff.GetInstanceID();
+                if (buffId != _abyssCodePopupId)
+                {
+                    _abyssCodePopupId = buffId;
+                    _abyssCodeLeftSelected = false;
+                }
                 if (!buff.IsClosing && ShouldHandlePopup(buff))
                 {
                     var btn = buff._declineButton;
                     if (btn != null && btn.interactable)
                     {
-                        if (Plugin.TryAutoClick("popup", buff.GetInstanceID().ToString()))
+                        if (Plugin.TryAutoClick("popup", buffId.ToString()))
                         {
                             btn.onClick.Invoke();
                             _resultBuffDeclined = true;
+                            _abyssCodeLeftSelected = false;
                             Plugin.WriteLog("AUTO_POPUP buff_decline");
                         }
                         else
                         {
                             Plugin.WriteLog("AUTO_CLICK_WAIT buff_decline");
+                        }
+                    }
+                    else
+                    {
+                        // Mandatory (erosion-threshold) debuff selection: the
+                        // normal decline path is unavailable, so pick the
+                        // leftmost card first, then confirm the receive button.
+                        if (!_abyssCodeLeftSelected)
+                        {
+                            bool clicked;
+                            if (!ClickAbyssCodeCardLeft(buff.transform, buffId, out clicked))
+                            {
+                                Plugin.WriteLog("AUTO_BLOCK buff_select_left missing");
+                            }
+                            else if (clicked)
+                            {
+                                _abyssCodeLeftSelected = true;
+                            }
+                        }
+                        else
+                        {
+                            var receive = buff._receiveButton;
+                            if (receive != null && receive.interactable)
+                            {
+                                if (Plugin.TryAutoClick("popup", buffId + ":buff_receive_left"))
+                                {
+                                    receive.onClick.Invoke();
+                                    _resultBuffDeclined = true;
+                                    _abyssCodeLeftSelected = false;
+                                    Plugin.WriteLog("AUTO_POPUP buff_receive_left");
+                                }
+                                else
+                                {
+                                    Plugin.WriteLog("AUTO_CLICK_WAIT buff_receive_left");
+                                }
+                            }
+                            else if (receive != null)
+                            {
+                                Plugin.WriteLog("AUTO_CLICK_WAIT buff_receive_left not_interactable");
+                            }
                         }
                     }
                 }
@@ -1846,6 +2364,8 @@ internal static class AutoPilot
                     Project.AppButton bestButton = null;
                     int bestIndex = -1;
                     int bestRank = int.MaxValue;
+                    bool bestSpecialBattle = false;
+                    bool bestDamageTest = false;
                     var choiceLog = new System.Text.StringBuilder();
                     choiceLog.Append("AUTO_EVENT_CHOICES event=").Append(evId);
                     if (svs != null)
@@ -1873,6 +2393,8 @@ internal static class AutoPilot
                                 continue;
                             }
                             int rank = EventChoiceRank(pv, title, effect);
+                            bool specialBattle = IsEventSpecialBattle(title, effect);
+                            bool damageTest = IsDamageTestBattleChoice(title, effect);
                             if (IsRouletteRetreatChoice(title, effect)) rank = -1000;
                             bool red = IsRedText(pv.TitleText) || IsRedText(pv.EffectText);
                             if (choiceLog.Length < 1800)
@@ -1888,8 +2410,10 @@ internal static class AutoPilot
                             {
                                 bestRank = rank;
                                 bestIndex = i;
-                                bestView = pv;
-                                bestButton = btn;
+                                    bestView = pv;
+                                    bestButton = btn;
+                                    bestSpecialBattle = specialBattle;
+                                    bestDamageTest = damageTest;
                             }
                         }
                     }
@@ -1909,7 +2433,13 @@ internal static class AutoPilot
                     else
                     {
                         bestButton.onClick.Invoke();
+                        Plugin.EventSpecialBattleActive = bestSpecialBattle || bestDamageTest;
+                        Plugin.EventDamageTestActive = bestDamageTest;
                         Plugin.WriteLog($"AUTO_POPUP event_choice index={bestIndex} rank={bestRank}");
+                        if (bestSpecialBattle)
+                            Plugin.WriteLog("AUTO_EVENT_SPECIAL_BATTLE event=" + evId + " index=" + bestIndex);
+                        if (bestDamageTest)
+                            Plugin.WriteLog("AUTO_EVENT_DAMAGE_TEST_BATTLE event=" + evId + " index=" + bestIndex);
                         _pendingEventConfirmId = evId;
                         _pendingEventConfirmAt = now + Plugin.ClickDelayPopup;
                         Plugin.WriteLog("AUTO_POPUP event_confirm scheduled");
@@ -2044,23 +2574,7 @@ internal static class AutoPilot
             var treasure = UnityEngine.Object.FindObjectOfType<Project.Nether.NetherTreasurePopup.NetherTreasurePopup>();
             if (treasure != null)
             {
-                if (!treasure.IsClosing && ShouldHandlePopup(treasure))
-                {
-                    var btn = treasure._skipAndConfirmButton;
-                    if (btn != null && btn.interactable)
-                    {
-                        if (Plugin.TryAutoClick("popup", treasure.GetInstanceID().ToString()))
-                        {
-                            btn.onClick.Invoke();
-                            Plugin.WriteLog("AUTO_POPUP treasure_confirm");
-                        }
-                        else
-                        {
-                            Plugin.WriteLog("AUTO_CLICK_WAIT treasure_confirm");
-                        }
-                    }
-                }
-                return true;
+                return HandleTreasurePopup(treasure);
             }
 
             var partyConfirm = UnityEngine.Object.FindObjectOfType<Project.Nether.Party.PartyConfirmPopup>();
@@ -2277,11 +2791,13 @@ internal static class AutoPilot
                 if (TryClickPopupButtonByLabels(unknownPopup, "unknown_confirm",
                     "确认并继续", "確認して次へ", "確認並繼續", "Continue"))
                     return true;
-                if (TryClickSceneButtonByLabels("unknown_confirm",
-                    "确认并继续", "確認して次へ", "確認並繼續", "Continue"))
-                    return true;
-                if (TryTapDismissPopup(unknownPopup, "unknown_confirm"))
-                    return true;
+                    if (TryClickSceneButtonByLabels("unknown_confirm",
+                        "确认并继续", "確認して次へ", "確認並繼續", "Continue"))
+                        return true;
+                    if (TryClickPopupSkip(unknownPopup))
+                        return true;
+                    if (TryTapDismissPopup(unknownPopup, "unknown_confirm"))
+                        return true;
                 if (PopupContainsAny(unknownPopup, "ログインに失敗", "DMM GAMES PLAYER"))
                 {
                     if (!unknownPopup.IsClosing && ShouldHandlePopup(unknownPopup))

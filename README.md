@@ -2,7 +2,7 @@
 
 > 一个面向《ドットアビスX》的非官方桌面宠物 + 深渊周回辅助插件。
 >
-> 当前发布版本：**1.9.147**
+> 当前发布版本：**1.9.166**
 >
 > 本项目是非官方、非商业的学习交流项目，与游戏官方及权利方无关。
 > 游戏名称、角色、剧情、图标、立绘等素材版权归原权利人所有。
@@ -13,10 +13,24 @@
 
 | 文件 | 内容 | 需要 BepInEx |
 |---|---|---|
-| `AbyssSL-1.9.147-with-BepInEx.zip` | 带 BepInEx 6.0.0-be.785 本体 + .NET 6 运行时（dotnet）+ 当前游戏 interop + AbyssSL 插件 + 妮娜桌宠 | 不需要，解压到游戏根目录 |
-| `AbyssSL-1.9.147-without-BepInEx.zip` | 只有 AbyssSL 插件 + 妮娜桌宠，不含 BepInEx 本体 | 需要，用户自行安装 BepInEx 6 IL2CPP |
+| `AbyssSL-1.9.166-with-BepInEx.zip` | 带 BepInEx 6.0.0-be.785 本体 + .NET 6 运行时（dotnet）+ 当前游戏 interop + AbyssSL 插件 + 妮娜桌宠 | 不需要，解压到游戏根目录 |
+| `AbyssSL-1.9.166-without-BepInEx.zip` | 只有 AbyssSL 插件 + 妮娜桌宠，不含 BepInEx 本体 | 需要，用户自行安装 BepInEx 6 IL2CPP |
 
 两版都不包含游戏本体；带 BepInEx 版里的 interop 与当前游戏版本绑定，游戏更新后可能需要重新生成。带 BepInEx 版必须保留根目录的 `dotnet/` 文件夹，否则 Doorstop 找不到 `dotnet\coreclr.dll`，BepInEx 不会加载。
+
+旧版本 **1.9.147** 的 Release 仍保留在 GitHub：
+https://github.com/b2941582329-lab/nina.best/releases/tag/v1.9.147
+
+## 1.9.166 更新摘要
+
+- 普通战斗与强敌各自维护目标掉落；事件特殊战斗按强敌目标处理；
+- 普通战斗 / 强敌 SL 可独立关闭，关闭后可以清空该类目标，不再因无目标杀进程；
+- 新增“选层路线”：战斗最多 / 强敌最多二选一；
+- 新深渊难度按配置精确匹配，不再自动选择更低的可用难度；
+- 主界面冒险点击间隔改为 30 秒，并增加恢复战斗的双重优先保护；
+- 单实例清理增加 PID 决胜与每 5 秒周期检查；
+- 通用奖励弹窗补充 `PopupBase` 的 SKIP 处理；
+- 打桩事件默认挑战、战斗不参与 SL（按截图适配，待实际样本验证）。
 
 ## 1. 项目定位
 
@@ -57,14 +71,22 @@
 | 标题 / 加载超时保护 | 有 | 自动重启 / 超时配置 |
 | 声音提醒弹窗处理 | 有 | 自动弹窗 |
 | 自动重启、DMM 重新拉起 | 有 | 自动重启 |
-| 单实例清理旧游戏进程 | 有 | 插件启动时 |
+| 单实例清理旧游戏进程（启动时 + 每 5 秒检查，PID 决胜） | 有 | 插件启动 / 运行中 |
 | 战斗掉落统计，新老深渊分开 | 有 | 查看掉落统计 |
 | 掉落统计三页：新深渊 / 老深渊 / 旧数据 | 有 | 妮娜菜单 |
 | 妮娜桌面宠物、气泡、热键 | 有 | NinaPet |
 | SL 设置写回 config.json | 有 | NinaPet |
 | BepInEx 控制台桥接 | 有 | 妮娜菜单 |
-| 新深渊打桩事件结果页继续 | 部分 | `AUTO_TRYOUT_RESULT_CONTINUE` |
-| 打桩事件选项本身 | 待实测 | 见“已知限制” |
+| 新深渊打桩事件结果页继续 | 有（待实测） | `AUTO_TRYOUT_RESULT_CONTINUE` |
+| 事件特殊战斗按强敌目标处理 | 有 | SL 设置 / 目标判定 |
+| 普通战斗与强敌目标掉落分开 | 有 | SL 设置 |
+| 普通战斗 / 强敌独立 SL 开关（允许关闭后目标为空） | 有 | SL 设置 |
+| 路线算法：战斗最多 / 强敌最多二选一 | 有 | SL 设置 → 选层路线 |
+| 新深渊难度按配置精确匹配（不自动降级） | 有 | SL 设置 |
+| 主界面冒险间隔 30 秒 + 恢复战斗双重优先 | 有 | 自动恢复 / 自动导航 |
+| 打桩事件默认选择挑战（按截图适配，待实测） | 已适配 | 事件处理 |
+| 打桩战斗不参与 SL（不掉落，不触发杀进程） | 已适配，待实测 | 目标判定 / SL |
+| 通用奖励弹窗 `PopupBase` 的 SKIP 处理 | 有 | 自动弹窗 |
 
 ---
 
@@ -99,8 +121,10 @@ AbyssSL/
     build-plugin.ps1
     build-helper.ps1
   release/
-    AbyssSL-1.9.147-with-BepInEx.zip     带 BepInEx 本体版
-    AbyssSL-1.9.147-without-BepInEx.zip  仅插件 + 桌宠版
+    AbyssSL-1.9.147-with-BepInEx.zip     旧版（保留）
+    AbyssSL-1.9.147-without-BepInEx.zip  旧版（保留）
+    AbyssSL-1.9.166-with-BepInEx.zip     带 BepInEx 本体版
+    AbyssSL-1.9.166-without-BepInEx.zip  仅插件 + 桌宠版
 ```
 
 `runtime/items` 和 `runtime/nina` 是游戏衍生素材，版权归原权利人；仓库只用于学习交流和非商业分发。详见 `NOTICE.md`。
@@ -516,20 +540,17 @@ NetherFloorEventType.ToDamageCheckBattle = 16
 
 当前已接：
 
+- 事件选项标题/效果包含 `【挑戦】` / `【挑战】` 和 `手合わせ` / `切磋` / `比试` 等文本时，默认选择挑战（优先级 `-5`）；
+- 该战斗标记为不掉落事件战斗，不参与普通/强敌 SL，不会因没有目标掉落而杀进程；
 - `NetherTryoutQuestBattleResultViewController` 结果页的 `_nextButton`；
 - 日志：
 
 ```text
+AUTO_EVENT_DAMAGE_TEST_BATTLE
 AUTO_TRYOUT_RESULT_CONTINUE
 ```
 
-尚未实测/未接：
-
-- 打桩事件刚进入时的事件选项界面；
-- 是否存在类似轮盘的“放弃 / 脱离”选项；
-- 打桩事件中的具体选择策略。
-
-这部分需要实际遇到难度 2 的样本后再按真实弹窗类型接入，不猜测。
+以上事件选项适配来自截图，尚未在实际遭遇中验证；等待实际样本确认选项文字和结果页类型。
 
 ---
 
@@ -917,18 +938,14 @@ Start-Process .\NinaPet.exe -ArgumentList '".\nina" ".\drop_stats.json" ".\nina_
 
 ### 打桩事件
 
-当前只接了：
+当前已按截图适配：
 
 - `ToDamageCheckBattle` 是事件类型；
+- 事件选项 `【挑戦】 / 手合わせする` 默认选择挑战；
+- 打桩战斗标记为不掉落事件战斗，不参与 SL；
 - 试炼战斗结果页 `NetherTryoutQuestBattleResultViewController` 自动继续。
 
-尚未接：
-
-- 进入打桩事件时的事件选择面板；
-- 是否存在“放弃/脱离”选项；
-- 打桩战斗的具体选路收益。
-
-需要一次难度 2 的真实事件截图或日志样本后，按实际 `NetherEventPopup` / 事件选项类型接，不照搬轮盘。
+仍需实际样本验证事件选项文本和结果页；如果实际选项文字与截图不同，需要补日志后再调整。
 
 ### 其他
 
@@ -936,7 +953,7 @@ Start-Process .\NinaPet.exe -ArgumentList '".\nina" ".\drop_stats.json" ".\nina_
 - 探索模式可能继承上一次深渊的统计归属；
 - 自动开袋统计尚未实现；
 - 不自动分解、出售、强化；不提供一键清日常；
-- 新版本游戏可能改变 UI 类名/字段，README 里的类型名是当前 1.9.147 的，不是永久契约。
+- 新版本游戏可能改变 UI 类名/字段，README 里的类型名是当前 1.9.166 的，不是永久契约。
 
 ---
 

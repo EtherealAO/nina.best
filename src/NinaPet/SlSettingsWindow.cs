@@ -23,31 +23,45 @@ namespace NinaPet
         private static readonly SolidColorBrush Red = new SolidColorBrush(Color.FromRgb(255, 82, 82));
 
         private readonly string _configPath;
+        private DateTime _loadedConfigWriteUtc;
         private readonly string _itemsDir;
         private readonly string _ninaDir;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
         private readonly Dictionary<string, string> _itemNames = new Dictionary<string, string>();
         private readonly List<TargetRow> _rows = new List<TargetRow>();
+        private readonly List<TargetRow> _eliteRows = new List<TargetRow>();
         private readonly List<TargetRow> _exploreRows = new List<TargetRow>();
         private readonly List<BagCategory> _bagCategories = new List<BagCategory>();
         private readonly List<BagCheck> _bagChecks = new List<BagCheck>();
         private readonly HashSet<long> _bagIds = new HashSet<long>();
+        private readonly List<BagCheck> _eliteBagChecks = new List<BagCheck>();
+        private readonly HashSet<long> _eliteBagIds = new HashSet<long>();
         private readonly List<ExploreCategory> _exploreCategories = new List<ExploreCategory>();
         private readonly Dictionary<long, CheckBox> _exploreChecks = new Dictionary<long, CheckBox>();
         private readonly HashSet<long> _exploreCatalogIds = new HashSet<long>();
         private StackPanel _bagHost;
         private CheckBox _lensCheck;
+        private StackPanel _eliteBagHost;
+        private CheckBox _eliteLensCheck;
         private StackPanel _exploreCatalogHost;
         private StackPanel _targetList;
+        private StackPanel _eliteTargetList;
         private StackPanel _exploreTargetList;
         private TextBox _targetInput;
+        private TextBox _eliteTargetInput;
         private TextBox _exploreTargetInput;
         private ScrollViewer _scroll;
         private Border _ninaBackgroundLayer;
         private CheckBox _autoClimb;
+        private CheckBox _slNormal;
+        private CheckBox _slElite;
+        private CheckBox _routeCombatMax;
+        private CheckBox _routeStrongMax;
+        private bool _loadingRouteMode;
         private CheckBox _autoBurnTickets;
         private CheckBox _autoEnterOldAbyss;
         private CheckBox _autoEnterNewAbyss;
+        private CheckBox _autoNavigateAbyssEntry;
         private CheckBox _autoNetherPartyChallenge;
         private CheckBox _autoClickEnabled;
         private TextBox _newAbyssDifficulty;
@@ -265,7 +279,7 @@ namespace NinaPet
             var abyssPanel = new StackPanel();
             abyssExpander.Content = abyssPanel;
             body.Children.Add(abyssExpander);
-            abyssPanel.Children.Add(Section("目标物品"));
+            abyssPanel.Children.Add(Section("普通战斗目标（Battle）"));
             abyssPanel.Children.Add(new TextBlock
             {
                 Text = "袋子按品质勾选，勾选即加入 SL 目标；其他物品在下方单独维护。名称和图标读取本地 items 缓存。",
@@ -298,6 +312,72 @@ namespace NinaPet
             addRow.Children.Add(MakeButton("添加", delegate { AddTargetFromInput(); }));
             abyssPanel.Children.Add(addRow);
 
+            abyssPanel.Children.Add(Section("强敌目标（BattleMiniBoss + BattleBoss）"));
+            abyssPanel.Children.Add(new TextBlock
+            {
+                Text = "普通战斗和强敌各自维护一套目标物品；没出本楼层类型对应目标时，仍由同一个 kill 开关控制是否退游戏。",
+                Foreground = Muted,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 6),
+            });
+            _eliteBagHost = new StackPanel();
+            abyssPanel.Children.Add(_eliteBagHost);
+            abyssPanel.Children.Add(Section("其他强敌目标"));
+            _eliteTargetList = new StackPanel();
+            abyssPanel.Children.Add(_eliteTargetList);
+            var eliteAddRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 6, 0, 0),
+            };
+            _eliteTargetInput = new TextBox
+            {
+                Width = 160,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 14,
+                Background = InputBg,
+                Foreground = Fg,
+                CaretBrush = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(85, 85, 90)),
+                Padding = new Thickness(6, 3, 6, 3),
+            };
+            eliteAddRow.Children.Add(_eliteTargetInput);
+            eliteAddRow.Children.Add(MakeButton("添加", delegate { AddEliteTargetFromInput(); }));
+            abyssPanel.Children.Add(eliteAddRow);
+
+            abyssPanel.Children.Add(Section("选层路线"));
+            abyssPanel.Children.Add(new TextBlock
+            {
+                Text = "两个选项只能勾一个。强敌 = BattleMiniBoss + BattleBoss；强敌数量相同时再比较总战斗数，最后才避开宝箱。",
+                Foreground = Muted,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 6),
+            });
+            var routePanel = new WrapPanel();
+            _routeCombatMax = MakeCheck("战斗最多", routePanel);
+            _routeStrongMax = MakeCheck("强敌最多", routePanel);
+            _routeCombatMax.ToolTip = "优先总战斗次数；战斗数相同时优先宝箱更少的路线。";
+            _routeStrongMax.ToolTip = "优先 BattleMiniBoss + BattleBoss 数量；强敌数相同时再比较总战斗次数。";
+            _routeCombatMax.Checked += delegate
+            {
+                if (!_loadingRouteMode) _routeStrongMax.IsChecked = false;
+            };
+            _routeStrongMax.Checked += delegate
+            {
+                if (!_loadingRouteMode) _routeCombatMax.IsChecked = false;
+            };
+            _routeCombatMax.Unchecked += delegate
+            {
+                if (!_loadingRouteMode && _routeStrongMax.IsChecked != true)
+                    _routeCombatMax.IsChecked = true;
+            };
+            _routeStrongMax.Unchecked += delegate
+            {
+                if (!_loadingRouteMode && _routeCombatMax.IsChecked != true)
+                    _routeStrongMax.IsChecked = true;
+            };
+            abyssPanel.Children.Add(routePanel);
+
             var autoExpander = new Expander
             {
                 Header = new TextBlock
@@ -319,12 +399,15 @@ namespace NinaPet
             _autoBurnTickets = MakeCheck("自动烧票（门之钥继续）", autoPanel);
             _autoEnterOldAbyss = MakeCheck("自动进老深渊（入口/电梯/结算返回）", autoPanel);
             _autoEnterNewAbyss = MakeCheck("自动进新深渊（禁踏领域）", autoPanel);
+            _autoNavigateAbyssEntry = MakeCheck("自动前往深渊入口（主界面→任务→深渊）", autoPanel);
             _autoNetherPartyChallenge = MakeCheck("自动确认编队挑战（倍数界面）", autoPanel);
             _autoResumeBattle = MakeCheck("自动恢复战斗", autoPanel);
             _autoTitleStart = MakeCheck("自动标题开始", autoPanel);
             _autoRelaunch = MakeCheck("自动重启", autoPanel);
             _autoNetworkRetry = MakeCheck("自动网络重试", autoPanel);
             _kill = MakeCheck("无目标时退游戏（kill）", autoPanel);
+            _slNormal = MakeCheck("普通战斗 SL（关闭后普通关不出目标也不杀进程）", autoPanel);
+            _slElite = MakeCheck("强敌 SL（关闭后强敌/事件特殊战斗不杀进程）", autoPanel);
             autoExpander.Content = autoPanel;
             abyssPanel.Children.Add(autoExpander);
             _autoSkipTitleMovie = MakeCheck("开局跳过主界面动画", otherPanel);
@@ -348,7 +431,7 @@ namespace NinaPet
             abyssPanel.Children.Add(otherExpander);
 
             abyssPanel.Children.Add(Section("新深渊（禁踏领域）"));
-            _newAbyssDifficulty = MakeNumberRow(abyssPanel, "难度（1/2）", "1");
+            _newAbyssDifficulty = MakeNumberRow(abyssPanel, "难度（填游戏提供的整数）", "1");
             _newAbyssFloorCapEnabled = MakeCheck("启用连打层数上限", abyssPanel);
             _autoUseLostSignal = MakeCheck("失败时使用失落信号", abyssPanel);
             _newAbyssFloorsPerRun = MakeNumberRow(abyssPanel, "连打层数（0=不限制）", "10");
@@ -649,19 +732,34 @@ namespace NinaPet
             return dict;
         }
 
+        public void ReloadFromConfigIfChanged()
+        {
+            try
+            {
+                if (!File.Exists(_configPath)) return;
+                if (File.GetLastWriteTimeUtc(_configPath) == _loadedConfigWriteUtc) return;
+            }
+            catch { }
+            LoadConfig();
+        }
+
         private void LoadConfig()
         {
             try
             {
                 var dict = ReadConfigObject();
-                var ids = ExtractTargets(dict);
+                try { _loadedConfigWriteUtc = File.GetLastWriteTimeUtc(_configPath); } catch { }
+                var ids = ExtractTargets(dict, "normalTargetContentIds");
+                var eliteIds = ExtractTargets(dict, "eliteTargetContentIds");
                 var exploreIds = ExtractExploreTargets(dict);
                 LoadItemCatalog();
                 LoadBagCategories();
-                BuildBagCategories(ids);
+                BuildBagCategories(_bagHost, _bagChecks, _bagIds, ids);
+                BuildBagCategories(_eliteBagHost, _eliteBagChecks, _eliteBagIds, eliteIds);
                 LoadExploreCatalog();
                 BuildExploreCategories(exploreIds);
-                PopulateTargets(ids);
+                PopulateTargets(_targetList, _rows, _bagIds, ids, out _lensCheck);
+                PopulateTargets(_eliteTargetList, _eliteRows, _eliteBagIds, eliteIds, out _eliteLensCheck);
                 PopulateExploreTargets(exploreIds);
                 Dispatcher.BeginInvoke(new Action(delegate { _scroll.ScrollToTop(); }),
                     System.Windows.Threading.DispatcherPriority.Loaded);
@@ -670,6 +768,7 @@ namespace NinaPet
                 bool legacyEnterAbyss = GetBool(dict, "autoEnterAbyss", true);
                 _autoEnterOldAbyss.IsChecked = GetBool(dict, "autoEnterOldAbyss", legacyEnterAbyss);
                 _autoEnterNewAbyss.IsChecked = GetBool(dict, "autoEnterNewAbyss", legacyEnterAbyss);
+                _autoNavigateAbyssEntry.IsChecked = GetBool(dict, "autoNavigateAbyssEntry", true);
                 _autoNetherPartyChallenge.IsChecked = GetBool(dict, "autoNetherPartyChallenge", true);
                 _autoClickEnabled.IsChecked = GetBool(dict, "autoClickEnabled", true);
                 _newAbyssDifficulty.Text = GetDouble(dict, "newAbyssDifficulty", 1.0).ToString("0", CultureInfo.InvariantCulture);
@@ -684,6 +783,13 @@ namespace NinaPet
                 _autoRelaunch.IsChecked = GetBool(dict, "autoRelaunch", true);
                 _autoNetworkRetry.IsChecked = GetBool(dict, "autoNetworkRetry", true);
                 _kill.IsChecked = GetBool(dict, "kill", false);
+                _slNormal.IsChecked = GetBool(dict, "normalSlEnabled", true);
+                _slElite.IsChecked = GetBool(dict, "eliteSlEnabled", true);
+                _loadingRouteMode = true;
+                bool preferStrong = GetBool(dict, "preferStrongEnemyRoute", false);
+                _routeCombatMax.IsChecked = !preferStrong;
+                _routeStrongMax.IsChecked = preferStrong;
+                _loadingRouteMode = false;
                 _showNinaPet.IsChecked = GetBool(dict, "showNinaPet", true);
                 _ninaCloseWithGame.IsChecked = GetBool(dict, "ninaCloseWithGame", false);
                 _ninaSummonHotkey.Text = GetString(dict, "ninaSummonHotkey", HotkeyUtil.DefaultSummonHotkey);
@@ -727,10 +833,16 @@ namespace NinaPet
             try
             {
                 var ids = CollectTargetIds();
+                var eliteIds = CollectEliteTargetIds();
                 var exploreIds = CollectExploreTargetIds();
-                if (ids.Count == 0)
+                if (_slNormal.IsChecked == true && ids.Count == 0)
                 {
-                    SetStatus("至少填写一个目标物品 ContentId。", Warning);
+                    SetStatus("启用普通战斗 SL 时，至少填写一个普通战斗目标 ContentId；不 SL 普通关请关闭“普通战斗 SL”。", Warning);
+                    return;
+                }
+                if (_slElite.IsChecked == true && eliteIds.Count == 0)
+                {
+                    SetStatus("启用强敌 SL 时，至少填写一个强敌目标 ContentId；不 SL 强敌请关闭“强敌 SL”。", Warning);
                     return;
                 }
                 if (_exploreSl.IsChecked == true && exploreIds.Count == 0)
@@ -769,9 +881,10 @@ namespace NinaPet
                 }
                 double newAbyssDifficulty;
                 if (!double.TryParse(_newAbyssDifficulty.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out newAbyssDifficulty)
-                    || newAbyssDifficulty < 1.0 || newAbyssDifficulty > 2.0)
+                    || newAbyssDifficulty < 1.0
+                    || Math.Abs(newAbyssDifficulty - Math.Round(newAbyssDifficulty)) > 0.0001)
                 {
-                    SetStatus("新深渊难度当前只支持 1 或 2。", Warning);
+                    SetStatus("新深渊难度必须是正整数；实际可选难度以游戏界面为准。", Warning);
                     return;
                 }
                 double newAbyssFloorsPerRun;
@@ -824,6 +937,7 @@ namespace NinaPet
                 dict["autoBurnTickets"] = _autoBurnTickets.IsChecked == true;
                 dict["autoEnterOldAbyss"] = _autoEnterOldAbyss.IsChecked == true;
                 dict["autoEnterNewAbyss"] = _autoEnterNewAbyss.IsChecked == true;
+                dict["autoNavigateAbyssEntry"] = _autoNavigateAbyssEntry.IsChecked == true;
                 dict["autoNetherPartyChallenge"] = _autoNetherPartyChallenge.IsChecked == true;
                 dict["autoClickEnabled"] = _autoClickEnabled.IsChecked == true;
                 dict["newAbyssDifficulty"] = (int)Math.Round(newAbyssDifficulty);
@@ -838,6 +952,11 @@ namespace NinaPet
                 dict["autoRelaunch"] = _autoRelaunch.IsChecked == true;
                 dict["autoNetworkRetry"] = _autoNetworkRetry.IsChecked == true;
                 dict["kill"] = _kill.IsChecked == true;
+                dict["normalSlEnabled"] = _slNormal.IsChecked == true;
+                dict["eliteSlEnabled"] = _slElite.IsChecked == true;
+                if (_routeCombatMax.IsChecked != true && _routeStrongMax.IsChecked != true)
+                    _routeCombatMax.IsChecked = true;
+                dict["preferStrongEnemyRoute"] = _routeStrongMax.IsChecked == true;
                 dict["showNinaPet"] = _showNinaPet.IsChecked == true;
                 dict["ninaCloseWithGame"] = _ninaCloseWithGame.IsChecked == true;
                 dict["ninaSummonHotkey"] = summonHotkey;
@@ -863,8 +982,13 @@ namespace NinaPet
                 dict["firstClickDelayResultSeconds"] = firstResult;
                 dict["firstClickDelayNetworkSeconds"] = firstNetwork;
                 dict["firstClickDelayExploreSeconds"] = firstExplore;
-                dict["targetContentIds"] = ids;
-                dict["exploreTargetContentIds"] = exploreIds;
+                    var allTargets = new List<long>(ids);
+                    foreach (long id in eliteIds)
+                        if (!allTargets.Contains(id)) allTargets.Add(id);
+                    dict["targetContentIds"] = allTargets;
+                    dict["normalTargetContentIds"] = ids;
+                    dict["eliteTargetContentIds"] = eliteIds;
+                    dict["exploreTargetContentIds"] = exploreIds;
                 dict.Remove("targetId");
                 dict.Remove("targetIds");
 
@@ -875,7 +999,9 @@ namespace NinaPet
                     File.Replace(tmp, _configPath, null);
                 else
                     File.Move(tmp, _configPath);
+                try { _loadedConfigWriteUtc = File.GetLastWriteTimeUtc(_configPath); } catch { }
                 foreach (TargetRow row in _rows) RefreshTargetRow(row);
+                foreach (TargetRow row in _eliteRows) RefreshTargetRow(row);
                 foreach (TargetRow row in _exploreRows) RefreshTargetRow(row);
                 ApplyBackgroundVisibility();
                 SetStatus("已保存。游戏运行中插件会自动重载。", Accent);
@@ -886,10 +1012,15 @@ namespace NinaPet
             }
         }
 
-        private static List<long> ExtractTargets(Dictionary<string, object> dict)
+        private static List<long> ExtractTargets(Dictionary<string, object> dict, string key)
         {
             var ids = new List<long>();
             object value;
+            if (dict.TryGetValue(key, out value))
+            {
+                AddIds(ids, value);
+                return ids;
+            }
             if (dict.TryGetValue("targetContentIds", out value))
                 AddIds(ids, value);
             if (ids.Count == 0 && dict.TryGetValue("targetId", out value))
@@ -1054,11 +1185,11 @@ namespace NinaPet
             }
         }
 
-        private void BuildBagCategories(List<long> selected)
+        private void BuildBagCategories(StackPanel host, List<BagCheck> checks, HashSet<long> ids, List<long> selected)
         {
-            _bagHost.Children.Clear();
-            _bagChecks.Clear();
-            _bagIds.Clear();
+            host.Children.Clear();
+            checks.Clear();
+            ids.Clear();
             foreach (BagCategory category in _bagCategories)
             {
                 if (category == null || category.qualities == null) continue;
@@ -1146,23 +1277,23 @@ namespace NinaPet
                         };
                         row.Children.Add(check);
                         content.Children.Add(row);
-                        _bagChecks.Add(new BagCheck { Id = id, Box = check });
-                        _bagIds.Add(id);
+                        checks.Add(new BagCheck { Id = id, Box = check });
+                        ids.Add(id);
                     }
                 }
                 expander.Content = content;
-                _bagHost.Children.Add(expander);
+                host.Children.Add(expander);
             }
         }
 
-        private void PopulateTargets(List<long> ids)
+        private void PopulateTargets(StackPanel list, List<TargetRow> rows, HashSet<long> bagIds, List<long> ids, out CheckBox lensCheck)
         {
-            _targetList.Children.Clear();
-            _rows.Clear();
-            AddLensTargetRow(ids.Contains(110001L));
+            list.Children.Clear();
+            rows.Clear();
+            lensCheck = AddLensTargetRow(list, ids.Contains(110001L));
             foreach (long id in ids)
             {
-                if (id != 110001L && !_bagIds.Contains(id)) AddTargetRow(id);
+                if (id != 110001L && !bagIds.Contains(id)) AddTargetRowCore(id, list, rows);
             }
         }
 
@@ -1179,7 +1310,7 @@ namespace NinaPet
             AddTargetRowCore(id, _targetList, _rows);
         }
 
-        private void AddLensTargetRow(bool selected)
+        private CheckBox AddLensTargetRow(StackPanel list, bool selected)
         {
             const long lensId = 110001L;
             string key = lensId.ToString(CultureInfo.InvariantCulture);
@@ -1215,7 +1346,7 @@ namespace NinaPet
             Grid.SetColumn(iconBox, 0);
             grid.Children.Add(iconBox);
 
-            _lensCheck = new CheckBox
+            var lensCheck = new CheckBox
             {
                 Content = name,
                 IsChecked = selected,
@@ -1223,8 +1354,8 @@ namespace NinaPet
                 VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = "ContentId " + key + " | 透镜",
             };
-            Grid.SetColumn(_lensCheck, 1);
-            grid.Children.Add(_lensCheck);
+            Grid.SetColumn(lensCheck, 1);
+            grid.Children.Add(lensCheck);
 
             grid.Children.Add(new TextBlock
             {
@@ -1234,7 +1365,8 @@ namespace NinaPet
                 Margin = new Thickness(2, 0, 0, 0),
             });
             Grid.SetColumn(grid.Children[grid.Children.Count - 1], 2);
-            _targetList.Children.Add(grid);
+            list.Children.Add(grid);
+            return lensCheck;
         }
 
         private void AddExploreTargetRow(long id)
@@ -1328,20 +1460,36 @@ namespace NinaPet
 
         private void AddTargetFromInput()
         {
+            AddTargetFromInput(_targetInput, _targetList, _rows, _bagChecks, _bagIds, _lensCheck);
+        }
+
+        private void AddEliteTargetFromInput()
+        {
+            AddTargetFromInput(_eliteTargetInput, _eliteTargetList, _eliteRows, _eliteBagChecks, _eliteBagIds, _eliteLensCheck);
+        }
+
+        private void AddTargetFromInput(
+            TextBox input,
+            StackPanel list,
+            List<TargetRow> rows,
+            List<BagCheck> bagChecks,
+            HashSet<long> bagIds,
+            CheckBox lensCheck)
+        {
             long id;
-            if (!long.TryParse(_targetInput.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out id) || id <= 0)
+            if (!long.TryParse(input.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out id) || id <= 0)
             {
                 SetStatus("请输入有效的目标物品 ContentId。", Warning);
                 return;
             }
-            if (_bagIds.Contains(id))
+            if (bagIds.Contains(id))
             {
-                foreach (BagCheck check in _bagChecks)
+                foreach (BagCheck check in bagChecks)
                 {
                     if (check.Id == id)
                     {
                         check.Box.IsChecked = true;
-                        _targetInput.Text = "";
+                        input.Text = "";
                         SetStatus("已勾选袋子；保存后生效。", Accent);
                         return;
                     }
@@ -1349,12 +1497,12 @@ namespace NinaPet
             }
             if (id == 110001L)
             {
-                if (_lensCheck != null) _lensCheck.IsChecked = true;
-                _targetInput.Text = "";
+                if (lensCheck != null) lensCheck.IsChecked = true;
+                input.Text = "";
                 SetStatus("已勾选透镜；保存后生效。", Accent);
                 return;
             }
-            foreach (TargetRow row in _rows)
+            foreach (TargetRow row in rows)
             {
                 long other;
                 if (long.TryParse(row.IdBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out other) && other == id)
@@ -1363,8 +1511,8 @@ namespace NinaPet
                     return;
                 }
             }
-            AddTargetRow(id);
-            _targetInput.Text = "";
+            AddTargetRowCore(id, list, rows);
+            input.Text = "";
             SetStatus("已添加目标；保存后生效。", Muted);
         }
 
@@ -1403,20 +1551,34 @@ namespace NinaPet
 
         private List<long> CollectTargetIds()
         {
+            return CollectTargetIds(_lensCheck, _bagChecks, _rows, "普通战斗目标");
+        }
+
+        private List<long> CollectEliteTargetIds()
+        {
+            return CollectTargetIds(_eliteLensCheck, _eliteBagChecks, _eliteRows, "强敌目标");
+        }
+
+        private List<long> CollectTargetIds(
+            CheckBox lensCheck,
+            List<BagCheck> bagChecks,
+            List<TargetRow> rows,
+            string label)
+        {
             var ids = new List<long>();
-            if (_lensCheck != null && _lensCheck.IsChecked == true)
+            if (lensCheck != null && lensCheck.IsChecked == true)
                 ids.Add(110001L);
-            foreach (BagCheck check in _bagChecks)
+            foreach (BagCheck check in bagChecks)
             {
                 if (check.Box.IsChecked == true) ids.Add(check.Id);
             }
             int index = 0;
-            foreach (TargetRow row in _rows)
+            foreach (TargetRow row in rows)
             {
                 index++;
                 long id;
                 if (!long.TryParse(row.IdBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out id) || id <= 0)
-                    throw new FormatException("第 " + index + " 个目标 ContentId 无效。");
+                    throw new FormatException(label + "第 " + index + " 个 ContentId 无效。");
                 if (!ids.Contains(id)) ids.Add(id);
             }
             return ids;

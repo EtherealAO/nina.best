@@ -56,6 +56,8 @@ internal static class AutoPilot
     private static bool _resultAbyssCodeHandled;
     private static int _abyssCodePopupId = int.MinValue;
     private static bool _abyssCodeCardSelected;
+    private static bool _abyssCodeClaimPending;
+    private static bool _abyssCodePendingHappening;
     private static string _lastAbyssCodeBlock;
     private static bool _resultContinueClicked;
     private static int _lastTryoutResultId = int.MinValue;
@@ -1608,6 +1610,10 @@ internal static class AutoPilot
             || popup is Project.Nether.NetherReturnItemSelectionPopup.NetherReturnItemSelectionPopup
             || popup is Project.NetherSkipRewardsPopup.NetherSkipRewardsPopup
             || popup is Project.Nether.AbyssCodeSelectPopup.AbyssCodeSelectPopup
+            || popup is Project.Nether.NetherAbyssCodeListPopup.AbyssCodeListPopup
+            || popup is Project.Nether.AbyssCodeReplacePopup.AbyssCodeReplacePopup
+            || popup is Project.Nether.AbyssCodeReplaceCompletePopup.AbyssCodeReplaceCompletePopup
+            || popup is Project.Nether.AbyssCodeReceivedPopup.AbyssCodeReceivedPopup
             || popup is Project.Nether.NetherInsuranceApplicationConfirmPopup.NetherInsuranceApplicationConfirmPopup
             || popup is Project.Nether.NetherGameOverPopup.NetherGameOverPopup
             || popup is Project.Ingame.RetreatPopup
@@ -1995,6 +2001,35 @@ internal static class AutoPilot
         return int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out power);
     }
 
+    private static bool TryReadAbyssCodeCapacity(string text, out int current, out int max)
+    {
+        current = 0;
+        max = 0;
+        var match = Regex.Match(text != null ? text : "", @"(\d+)\s*/\s*(\d+)");
+        if (!match.Success) return false;
+        current = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+        max = int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    private static bool IsAbyssCodeFull(
+        Project.Nether.AbyssCodeSelectPopup.AbyssCodeSelectPopup popup,
+        out int current,
+        out int max)
+    {
+        current = 0;
+        max = 0;
+        try
+        {
+            var controller = popup._currentInfoViewController;
+            var view = controller != null ? controller._currentInfoView : null;
+            string text = view != null && view._amount != null ? view._amount.text : "";
+            return TryReadAbyssCodeCapacity(text, out current, out max)
+                && max > 0 && current >= max;
+        }
+        catch { return false; }
+    }
+
     private static int AbyssCodeSelfDebuffScore(string description)
     {
         string normalized = description != null ? description.ToLowerInvariant() : "";
@@ -2108,6 +2143,7 @@ internal static class AutoPilot
         {
             _abyssCodeCardSelected = false;
             _lastAbyssCodeBlock = null;
+            if (!_abyssCodeClaimPending) _abyssCodePendingHappening = false;
             return true;
         }
         int popupId = popup.GetInstanceID();
@@ -2115,6 +2151,8 @@ internal static class AutoPilot
         {
             _abyssCodePopupId = popupId;
             _abyssCodeCardSelected = false;
+            _abyssCodeClaimPending = false;
+            _abyssCodePendingHappening = false;
             _lastAbyssCodeBlock = null;
         }
         if (!ShouldHandlePopup(popup)) return true;
@@ -2127,6 +2165,20 @@ internal static class AutoPilot
         {
             if (TryDeclineAbyssCode(popup, popupId)) return true;
             LogAbyssCodeBlock(popupId, happening ? "debuff_disabled" : "normal_disabled");
+            return true;
+        }
+        int current;
+        int max;
+        if (!happening && IsAbyssCodeFull(popup, out current, out max))
+        {
+            if (TryDeclineAbyssCode(popup, popupId))
+            {
+                Plugin.WriteLog("AUTO_POPUP abyss_code_full_not_claim current=" + current + " max=" + max);
+            }
+            else
+            {
+                LogAbyssCodeBlock(popupId, "full_no_decline current=" + current + " max=" + max);
+            }
             return true;
         }
         if (cardIndex < 0)
@@ -2153,6 +2205,8 @@ internal static class AutoPilot
                 receive.onClick.Invoke();
                 _resultAbyssCodeHandled = true;
                 _abyssCodeCardSelected = false;
+                _abyssCodeClaimPending = true;
+                _abyssCodePendingHappening = happening;
                 Plugin.WriteLog("AUTO_POPUP abyss_code_receive index=" + (cardIndex + 1) + " strategy=" + strategy);
             }
             else
@@ -2165,6 +2219,108 @@ internal static class AutoPilot
             LogAbyssCodeBlock(popupId, "receive_unavailable");
         }
         return true;
+    }
+
+    private static bool TryClickAbyssCodeDecision(
+        Project.PopupBase popup,
+        bool confirm,
+        string action,
+        out bool clicked)
+    {
+        clicked = false;
+        var button = confirm ? popup.GetConfirmButton() : popup.GetCancelButton();
+        if (button == null || !button.gameObject.activeInHierarchy || !button.interactable)
+            return false;
+        if (Plugin.TryAutoClick("popup", popup.GetInstanceID() + ":" + action))
+        {
+            button.onClick.Invoke();
+            clicked = true;
+            Plugin.WriteLog("AUTO_POPUP " + action);
+        }
+        else
+        {
+            Plugin.WriteLog("AUTO_CLICK_WAIT " + action);
+        }
+        return true;
+    }
+
+    private static void ResetAbyssCodeClaim()
+    {
+        _abyssCodeClaimPending = false;
+        _abyssCodePendingHappening = false;
+    }
+
+    private static bool HandleAbyssCodeLifecyclePopups()
+    {
+        var complete = UnityEngine.Object.FindObjectOfType<Project.Nether.AbyssCodeReplaceCompletePopup.AbyssCodeReplaceCompletePopup>();
+        if (complete != null)
+        {
+            bool clicked;
+            if (!complete.IsClosing
+                && TryClickAbyssCodeDecision(complete, true, "abyss_code_replace_complete", out clicked)
+                && clicked)
+                ResetAbyssCodeClaim();
+            return true;
+        }
+
+        var received = UnityEngine.Object.FindObjectOfType<Project.Nether.AbyssCodeReceivedPopup.AbyssCodeReceivedPopup>();
+        if (received != null)
+        {
+            bool clicked;
+            if (!received.IsClosing
+                && TryClickAbyssCodeDecision(received, true, "abyss_code_received", out clicked)
+                && clicked)
+                ResetAbyssCodeClaim();
+            return true;
+        }
+
+        var replace = UnityEngine.Object.FindObjectOfType<Project.Nether.AbyssCodeReplacePopup.AbyssCodeReplacePopup>();
+        if (replace != null)
+        {
+            bool clicked;
+            string action = _abyssCodePendingHappening ? "abyss_code_replace_confirm" : "abyss_code_replace_cancel";
+            if (!replace.IsClosing
+                && TryClickAbyssCodeDecision(replace, _abyssCodePendingHappening, action, out clicked)
+                && clicked)
+                ResetAbyssCodeClaim();
+            return true;
+        }
+
+        var list = UnityEngine.Object.FindObjectOfType<Project.Nether.NetherAbyssCodeListPopup.AbyssCodeListPopup>();
+        if (list != null)
+        {
+            bool replaceMode = list._replaceRoot != null && list._replaceRoot.activeInHierarchy;
+            if (!replaceMode) return false;
+            if (_abyssCodePendingHappening)
+            {
+                var button = list._replace;
+                if (button != null && button.gameObject.activeInHierarchy && button.interactable)
+                {
+                    if (Plugin.TryAutoClick("popup", list.GetInstanceID() + ":abyss_code_replace_any"))
+                    {
+                        button.onClick.Invoke();
+                        Plugin.WriteLog("AUTO_POPUP abyss_code_replace_any");
+                    }
+                    else
+                    {
+                        Plugin.WriteLog("AUTO_CLICK_WAIT abyss_code_replace_any");
+                    }
+                }
+                else
+                {
+                    LogAbyssCodeBlock(list.GetInstanceID(), "replace_button_unavailable");
+                }
+            }
+            else
+            {
+                bool clicked;
+                if (TryClickAbyssCodeDecision(list, false, "abyss_code_replace_cancel", out clicked)
+                    && clicked)
+                    ResetAbyssCodeClaim();
+            }
+            return true;
+        }
+        return false;
     }
 
     private static bool HandleTreasurePopup(
@@ -2559,6 +2715,8 @@ internal static class AutoPilot
                 }
                 return true;
             }
+
+            if (HandleAbyssCodeLifecyclePopups()) return true;
 
             var buff = UnityEngine.Object.FindObjectOfType<Project.Nether.AbyssCodeSelectPopup.AbyssCodeSelectPopup>();
             if (buff != null) return HandleAbyssCodePopup(buff);

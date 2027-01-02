@@ -466,7 +466,7 @@ namespace NinaPet
             codeBody.Children.Add(normalCodePanel);
             codeBody.Children.Add(new TextBlock
             {
-                Text = "读取每张代码卡显示的战力数值并选择最高项；关闭此选项时，普通代码弹窗会优先拒绝。",
+                Text = "读取每张代码卡显示的战力数值并选择最高项；代码满员时选择不领取。关闭此选项时，普通代码弹窗也会优先不领取。",
                 Foreground = Muted,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 8),
@@ -477,7 +477,7 @@ namespace NinaPet
             codeBody.Children.Add(debuffCodePanel);
             codeBody.Children.Add(new TextBlock
             {
-                Text = "排除明确强化敌方或怪物的卡片，优先自身侵蚀和其他自身 Debuff；没有可识别卡片时停止自动领取。",
+                Text = "游戏强制要求 Debuff 代码时，排除明确强化敌方或怪物的卡片，优先自身侵蚀和其他自身 Debuff；满员时替换列表默认的旧代码，没有可识别卡片时停止自动操作。",
                 Foreground = Muted,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 8),

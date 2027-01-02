@@ -80,7 +80,7 @@ https://github.com/b2941582329-lab/nina.best/releases/tag/v1.9.169
 | 自动选难度、编队确认 | 有 | 新深渊流程 |
 | 自动爬层、最优战斗路线 | 有 | 自动爬层 |
 | 深渊跳过券独立开关，默认取消 / 阻止自动确认 | 有 | SL 设置 → 深渊 |
-| 普通代码选最大战力提升，Debuff 代码选自身 Debuff | 有 | SL 设置 → 深渊 → 深渊代码 |
+| 普通代码选最大战力提升、满员不领取；游戏强制 Debuff 代码时选自身 Debuff 并替换旧代码 | 有 | SL 设置 → 深渊 → 深渊代码 |
 | 新深渊 10 层连打 + 返回 | 有 | 其它 → 新深渊连打层数上限 |
 | 老深渊 checkpoint 相对连打 + 返回 | 有 | 其它 → 老深渊连打层数上限 |
 | 轮盘事件优先脱离 | 有 | 事件处理 |
@@ -911,8 +911,8 @@ Start-Process .\NinaPet.exe -ArgumentList '".\nina" ".\drop_stats.json" ".\nina_
 | `autoClimb` | 自动爬层 |
 | `autoBurnTickets` | 门之钥 / 续行弹窗是否自动继续 |
 | `autoAbyssSkip` | 是否允许使用深渊跳过券；默认关闭，关闭时取消或阻止自动确认 |
-| `autoAbyssCodeNormal` | 普通深渊代码是否自动选择战力提升最大的卡片 |
-| `autoAbyssCodeDebuff` | Debuff 代码是否自动选择自身 Debuff 并避开怪物增益 |
+| `autoAbyssCodeNormal` | 普通深渊代码是否自动选择战力提升最大的卡片；满员后选择不领取 |
+| `autoAbyssCodeDebuff` | 游戏强制 Debuff 代码时，是否自动选择自身 Debuff 并避开怪物增益；满员时替换任意已有代码 |
 | `autoEnterOldAbyss` | 自动进老深渊 |
 | `autoEnterNewAbyss` | 自动进新深渊 |
 | `autoNetherPartyChallenge` | 自动确认编队/倍数界面 |
